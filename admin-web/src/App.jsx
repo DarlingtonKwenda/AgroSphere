@@ -1,0 +1,446 @@
+import { useEffect, useState } from 'react';
+import {
+  LayoutDashboard,
+  Users,
+  ShoppingCart,
+  Map as MapIcon,
+  GraduationCap,
+  Truck,
+  RefreshCw,
+  Search,
+  Sliders,
+  Download,
+  Sprout,
+  Upload,
+  ClipboardList,
+  Shield,
+  LogOut,
+} from 'lucide-react';
+import { API_URL } from './config';
+import { api } from './api';
+import { FINAL_HUBS } from './utils/aggregation';
+import AdminLogin from './components/AdminLogin';
+import AdminUsers, { PasswordChange } from './components/AdminUsers';
+import ExcelExportBar from './components/ExcelExportBar';
+import ExcelImportPage from './components/ExcelImportPage';
+import TabKpis from './components/TabKpis';
+import OverviewSection from './components/Charts';
+import HQSetupConsole from './components/HQSetupConsole';
+import {
+  FarmersTable,
+  InputSupplyTable,
+  BuyingTable,
+  MappingTable,
+  TrainingTable,
+  FieldActivitiesTable,
+} from './components/DataTables';
+import AggregationPanel from './components/AggregationPanel';
+
+function workingCityOf(user) {
+  if (!user) return '';
+  if (user.workingCity) return user.workingCity;
+  return user.role === 'super_admin' ? 'ALL' : (user.homeCity || '');
+}
+
+const ROLE_LABEL = {
+  super_admin: 'ICT super admin',
+  org_admin: 'Organisational admin',
+  admin: 'District admin',
+};
+
+export default function App() {
+  const [auth, setAuth] = useState(null);
+  const [authReady, setAuthReady] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
+  const [tab, setTab] = useState('overview');
+  const [search, setSearch] = useState('');
+  const [selectedCity, setSelectedCity] = useState('');
+  const [selectedProduct, setSelectedProduct] = useState('ALL');
+  const [lastUpdated, setLastUpdated] = useState('');
+  const [connError, setConnError] = useState('');
+
+  const [data, setData] = useState({
+    cities: [],
+    analytics: {
+      totalFarmers: 0,
+      totalMappings: 0,
+      totalPurchases: 0,
+      totalBags: 0,
+      totalInputs: 0,
+      totalWeightKg: 0,
+      totalSpentUsd: 0,
+      totalTrainings: 0,
+      totalBatches: 0,
+    },
+    farmers: [],
+    mappings: [],
+    purchases: [],
+    bags: [],
+    inputSupplies: [],
+    trainings: [],
+    fieldActivities: [],
+    loadings: [],
+    offloads: [],
+    cleanings: [],
+    extractions: [],
+    dispatches: [],
+  });
+
+  const [config, setConfig] = useState({
+    locations: [],
+    wardHubs: [],
+    products: [],
+    processedProducts: [],
+    processingCenters: [],
+    inputCatalog: [],
+    trainings: [],
+    agents: [],
+    appReleases: [],
+  });
+
+  const applyUser = (user) => {
+    setAuth(user);
+    setSelectedCity(workingCityOf(user));
+  };
+
+  const fetchDashboard = async (cityFilter = selectedCity) => {
+    try {
+      const res = await api(`/api/dashboard?city=${encodeURIComponent(cityFilter)}`);
+      if (res.status === 401) {
+        setAuth(null);
+        return;
+      }
+      if (!res.ok) throw new Error('Backend error');
+      const json = await res.json();
+      if (json && json.analytics) {
+        setData(json);
+        setLastUpdated(new Date().toLocaleTimeString());
+        setConnError('');
+      }
+    } catch {
+      setConnError('Cannot reach backend server');
+    }
+  };
+
+  const fetchConfig = async () => {
+    try {
+      const res = await api('/api/admin/config');
+      if (res.status === 401) {
+        setAuth(null);
+        return;
+      }
+      if (!res.ok) return;
+      const json = await res.json();
+      setConfig({
+        locations: json.locations || [],
+        wardHubs: json.wardHubs || [],
+        products: json.products || [],
+        processedProducts: json.processedProducts || [],
+        processingCenters: json.processingCenters || [],
+        inputCatalog: json.inputCatalog || [],
+        trainings: json.trainings || [],
+        agents: json.agents || [],
+        appReleases: json.appReleases || [],
+      });
+    } catch {
+      // handled by connError
+    }
+  };
+
+  useEffect(() => {
+    api('/api/admin/me')
+      .then(async (res) => {
+        if (!res.ok) return;
+        const json = await res.json();
+        applyUser(json.user);
+      })
+      .catch(() => {})
+      .finally(() => setAuthReady(true));
+  }, []);
+
+  useEffect(() => {
+    if (!auth || !selectedCity) return undefined;
+    fetchDashboard(selectedCity);
+    fetchConfig();
+    const timer = setInterval(() => fetchDashboard(selectedCity), 5000);
+    return () => clearInterval(timer);
+  }, [selectedCity, auth?.id]);
+
+  const switchDistrict = async (city) => {
+    const res = await api('/api/admin/session', {
+      method: 'PUT',
+      body: JSON.stringify({ workingCity: city }),
+    });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      setConnError(json.error || 'Could not switch district.');
+      return;
+    }
+    applyUser(json.user);
+  };
+
+  const signOut = async () => {
+    await api('/api/admin/logout', { method: 'POST' }).catch(() => {});
+    setAuth(null);
+    setShowPassword(false);
+    setTab('overview');
+  };
+
+  const q = search.toLowerCase();
+  const match = (obj) => JSON.stringify(obj).toLowerCase().includes(q);
+  const cropOf = (row) => String(row?.produce_name || row?.crop_name || row?.crop || row?.processed_product || '').trim();
+  const sameProduct = (row) => selectedProduct === 'ALL' || cropOf(row).toLowerCase() === selectedProduct.toLowerCase();
+  const productNames = [...new Set([
+    ...(config.products || []).map((item) => item.name),
+    ...(data.purchases || []).map((item) => item.produce_name),
+    ...(data.cleanings || []).map((item) => item.produce_name),
+  ].filter(Boolean))].sort((a, b) => a.localeCompare(b));
+  const scopedPurchases = (data.purchases || []).filter(sameProduct);
+  const cropFarmers = new Set(scopedPurchases.map((item) => item.farmer_code).filter(Boolean));
+  const linkedToCrop = (rows) => (selectedProduct === 'ALL'
+    ? rows
+    : rows.filter((row) => sameProduct(row) || (row.farmer_code && cropFarmers.has(row.farmer_code))));
+  const scoped = {
+    ...data,
+    farmers: selectedProduct === 'ALL' ? (data.farmers || []) : (data.farmers || []).filter((row) => cropFarmers.has(row.farmer_code)),
+    purchases: scopedPurchases,
+    bags: (data.bags || []).filter(sameProduct),
+    inputSupplies: linkedToCrop(data.inputSupplies || []),
+    mappings: linkedToCrop(data.mappings || []),
+    trainings: linkedToCrop(data.trainings || []),
+    fieldActivities: linkedToCrop(data.fieldActivities || []),
+    loadings: (data.loadings || []).filter(sameProduct),
+    offloads: (data.offloads || []).filter(sameProduct),
+    cleanings: (data.cleanings || []).filter(sameProduct),
+    extractions: (data.extractions || []).filter(sameProduct),
+    dispatches: (data.dispatches || []).filter(sameProduct),
+    cashPurchases: data.purchases || [],
+  };
+  scoped.analytics = {
+    ...data.analytics,
+    totalFarmers: scoped.farmers.length,
+    totalMappings: scoped.mappings.length,
+    totalPurchases: scoped.purchases.length,
+    totalBags: scoped.bags.length,
+    totalInputs: scoped.inputSupplies.length,
+    totalWeightKg: scoped.purchases.reduce((sum, row) => sum + Number(row.weight_kg || 0), 0),
+    totalSpentUsd: scoped.purchases.reduce((sum, row) => sum + Number(row.total_payment || 0), 0),
+    totalTrainings: scoped.trainings.length,
+  };
+
+  const farmersFiltered = scoped.farmers.filter(match);
+  const inputsFiltered = scoped.inputSupplies.filter(match);
+  const purchasesFiltered = scoped.purchases.filter(match);
+  const bagsFiltered = scoped.bags.filter(match);
+  const mappingsFiltered = scoped.mappings.filter(match);
+  const trainingsFiltered = scoped.trainings.filter(match);
+  const activitiesFiltered = scoped.fieldActivities.filter(match);
+
+  const farmerTotals = {};
+  for (const p of scoped.purchases) {
+    if (!farmerTotals[p.farmer_code]) {
+      farmerTotals[p.farmer_code] = { kg: 0, usd: 0 };
+    }
+    farmerTotals[p.farmer_code].kg += Number(p.weight_kg || 0);
+    farmerTotals[p.farmer_code].usd += Number(p.total_payment || 0);
+  }
+
+  const latestApp = (config.appReleases || [])[0];
+
+  const districtOptions = [...new Set([...(data.cities || []), ...FINAL_HUBS])].sort((a, b) => a.localeCompare(b));
+
+  const navItems = [
+    ...(auth?.role === 'admin' ? [] : [{ id: 'users', label: 'Admin accounts', icon: Shield }]),
+    { id: 'overview', label: 'Analytics Overview', icon: LayoutDashboard },
+    { id: 'console', label: 'HQ Setup Console', icon: Sliders },
+    { id: 'import', label: 'Import Excel Data', icon: Upload },
+    { id: 'farmers', label: `Farmers (${scoped.farmers.length})`, icon: Users },
+    { id: 'inputs', label: `Input Supply (${scoped.inputSupplies.length})`, icon: Sprout },
+    { id: 'buying', label: `Buying & Prices (${scoped.purchases.length})`, icon: ShoppingCart },
+    { id: 'mapping', label: `Farm Mapping (${scoped.mappings.length})`, icon: MapIcon },
+    { id: 'training', label: `Training (${scoped.trainings.length})`, icon: GraduationCap },
+    { id: 'activities', label: `Field Activities (${scoped.fieldActivities.length})`, icon: ClipboardList },
+    { id: 'aggregation', label: `Aggregation (${scoped.loadings.length})`, icon: Truck },
+  ];
+
+  if (!authReady) {
+    return <div className="admin-login"><p>Loading AgroSphere…</p></div>;
+  }
+
+  if (!auth) {
+    return <AdminLogin onSuccess={applyUser} />;
+  }
+
+  return (
+    <div className="dash-layout">
+      <aside className="sidebar">
+        <div className="brand">
+          <h1>AgroSphere</h1>
+          <p>Web Analytics &amp; HQ Console</p>
+        </div>
+
+        {navItems.map((item) => {
+          const Icon = item.icon;
+          return (
+            <button
+              key={item.id}
+              className={`nav-btn ${tab === item.id ? 'active' : ''}`}
+              onClick={() => setTab(item.id)}
+            >
+              <Icon size={18} />
+              {item.label}
+            </button>
+          );
+        })}
+
+        <div style={{ marginTop: 'auto', paddingTop: 16, borderTop: '1px solid rgba(255,255,255,0.15)' }}>
+          <div style={{ padding: '0 8px 12px', fontSize: 12, color: '#d1fae5' }}>
+            <strong style={{ display: 'block', color: 'white', fontSize: 13 }}>{auth.fullName}</strong>
+            {ROLE_LABEL[auth.role] || auth.role}
+            {auth.homeCity ? ` · ${auth.homeCity}` : ''}
+          </div>
+          <button className="nav-btn" type="button" onClick={() => { setShowPassword((open) => !open); setTab('overview'); }}>
+            Change password
+          </button>
+          <button className="nav-btn" type="button" onClick={signOut}>
+            <LogOut size={18} /> Sign out
+          </button>
+          <a
+            href={`${API_URL}/download/latest.apk`}
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 10,
+              background: '#245c3c',
+              color: '#d1fae5',
+              padding: '11px 12px',
+              borderRadius: 10,
+              textDecoration: 'none',
+              fontSize: 13,
+              fontWeight: 700,
+            }}
+          >
+            <Download size={17} />
+            <div>
+              <div>Download Field App</div>
+              <div style={{ fontSize: 11, fontWeight: 500, color: '#a7f3d0' }}>
+                {latestApp ? `Latest: v${latestApp.version} (.apk)` : 'PWA / Latest Build'}
+              </div>
+            </div>
+          </a>
+        </div>
+      </aside>
+
+      <main className="main-panel">
+        <div className="topbar">
+          <div>
+            <h2>Field Operations Dashboard</h2>
+            <p style={{ fontSize: 13, color: '#6b7280' }}>
+              {selectedCity === 'ALL' ? 'All Districts' : `${selectedCity} District`} • {selectedProduct === 'ALL' ? 'All products' : selectedProduct} • Auto-synced from Field Apps
+            </p>
+          </div>
+
+          <div className="topbar-actions">
+            <select
+              className="city-select"
+              value={selectedCity}
+              onChange={(e) => switchDistrict(e.target.value)}
+              aria-label="District you are working in"
+            >
+              {auth.role === 'super_admin' && <option value="ALL">All districts</option>}
+              {districtOptions.map((c) => (
+                <option key={c} value={c}>{c}</option>
+              ))}
+            </select>
+
+            <select
+              className="city-select"
+              value={selectedProduct}
+              onChange={(e) => setSelectedProduct(e.target.value)}
+            >
+              <option value="ALL">All products</option>
+              {productNames.map((name) => (
+                <option key={name} value={name}>{name}</option>
+              ))}
+            </select>
+
+            <span className="live-badge">
+              {connError ? 'Disconnected' : `Live Sync ${lastUpdated ? `• ${lastUpdated}` : ''}`}
+            </span>
+
+            <div className="search-box">
+              <Search size={16} color="#6b7280" />
+              <input
+                placeholder="Search name, code, crop..."
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+              />
+            </div>
+            <button
+              className="refresh-btn"
+              onClick={() => {
+                fetchDashboard(selectedCity);
+                fetchConfig();
+              }}
+            >
+              <RefreshCw size={15} /> Refresh
+            </button>
+          </div>
+        </div>
+
+        {showPassword && <PasswordChange onDone={() => setShowPassword(false)} />}
+
+        {connError && (
+          <div className="card" style={{ background: '#fee2e2', borderColor: '#fca5a5', color: '#991b1b' }}>
+            <strong>{connError}</strong> — Make sure <code>node server.js</code> is running.
+          </div>
+        )}
+
+        <ExcelExportBar tab={tab} data={scoped} selectedCity={selectedCity} />
+
+        <TabKpis tab={tab} data={scoped} />
+
+        {tab === 'overview' && <OverviewSection data={scoped} city={selectedCity} />}
+        {tab === 'users' && (
+          <AdminUsers actor={auth} cities={districtOptions} />
+        )}
+        {tab === 'console' && (
+          <HQSetupConsole
+            actorRole={auth.role}
+            config={config}
+            floats={data.buyerFloats || []}
+            purchases={scoped.purchases}
+            cities={data.cities || []}
+            city={selectedCity}
+            onUpdated={() => {
+              fetchConfig();
+              fetchDashboard(selectedCity);
+            }}
+          />
+        )}
+        {tab === 'import' && (
+          <ExcelImportPage
+            products={config.products || []}
+            inputCatalog={config.inputCatalog || []}
+            onImported={() => fetchDashboard(selectedCity)}
+          />
+        )}
+        {tab === 'farmers' && <FarmersTable farmers={farmersFiltered} farmerTotals={farmerTotals} search={search} city={selectedCity} />}
+        {tab === 'inputs' && <InputSupplyTable inputSupplies={inputsFiltered} search={search} city={selectedCity} />}
+        {tab === 'buying' && (
+          <BuyingTable
+            purchases={purchasesFiltered}
+            bags={bagsFiltered}
+            search={search}
+            city={selectedCity}
+            onRefresh={() => fetchDashboard(selectedCity)}
+          />
+        )}
+        {tab === 'mapping' && <MappingTable mappings={mappingsFiltered} search={search} city={selectedCity} />}
+        {tab === 'training' && <TrainingTable trainings={trainingsFiltered} search={search} city={selectedCity} />}
+        {tab === 'activities' && <FieldActivitiesTable activities={activitiesFiltered} search={search} city={selectedCity} />}
+        {tab === 'aggregation' && <AggregationPanel data={scoped} search={search} city={selectedCity} />}
+      </main>
+    </div>
+  );
+}

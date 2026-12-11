@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">AgroSphere Field</string>
+    <string name="title_activity_main">AgroSphere Field</string>
+    <string name="package_name">com.agrosphere.field</string>
+    <string name="custom_url_scheme">com.agrosphere.field</string>
+</resources>
