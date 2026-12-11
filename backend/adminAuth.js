@@ -2,6 +2,8 @@ const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const pool = require('./db');
 
+// This is a test comment
+
 const COOKIE = 'ac_admin';
 const TOKEN_HOURS = 12;
 const ROLES = ['super_admin', 'org_admin', 'admin'];
