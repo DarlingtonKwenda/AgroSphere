@@ -25,7 +25,6 @@ import {
 } from 'lucide-react';
 import { API_URL } from './config';
 import { api } from './api';
-import { FINAL_HUBS } from './utils/aggregation';
 import AdminLogin from './components/AdminLogin';
 import AdminUsers, { PasswordChange } from './components/AdminUsers';
 import ExcelExportBar from './components/ExcelExportBar';
@@ -271,7 +270,7 @@ export default function App() {
 
   const latestApp = (config.appReleases || [])[0];
 
-  const districtOptions = [...new Set([...(data.cities || []), ...FINAL_HUBS])].sort((a, b) => a.localeCompare(b));
+  const districtOptions = [...new Set(data.cities || [])].filter(Boolean).sort((a, b) => a.localeCompare(b));
 
   const navItems = [
     ...(auth?.role === 'admin' ? [] : [{ id: 'users', label: 'Staff', icon: Shield }]),
@@ -343,7 +342,7 @@ export default function App() {
                   {[
                     ['products', 'Crop prices', DollarSign],
                     ['inputs', 'Input list', Sprout],
-                    ...(auth.role === 'super_admin' ? [['wards', 'Locations', MapPin]] : []),
+                    ['wards', 'Locations', MapPin],
                     ['training', 'Training files', GraduationCap],
                     ['surveys', 'Surveys', ListChecks],
                     ['certifications', 'Certifications', Award],

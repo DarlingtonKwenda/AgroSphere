@@ -7,7 +7,6 @@ const pool = require('./db');
 const COOKIE = 'ac_admin';
 const TOKEN_HOURS = 12;
 const ROLES = ['super_admin', 'org_admin', 'admin'];
-const FINAL_HUBS = ['Mbire AH', 'Save AH', 'Rutenga AH', 'Rushinga AH', 'Hurungwe AH'];
 
 const loginAttempts = new Map();
 
@@ -70,11 +69,7 @@ async function listDistricts() {
   const [rows] = await pool.query(
     'SELECT DISTINCT city FROM locations WHERE city IS NOT NULL AND city <> "" ORDER BY city'
   );
-  const names = rows.map((row) => row.city);
-  for (const hub of FINAL_HUBS) {
-    if (!names.some((name) => sameCity(name, hub))) names.push(hub);
-  }
-  return names;
+  return rows.map((row) => row.city);
 }
 
 function canonicalCity(name, districts) {
@@ -157,8 +152,8 @@ function canManage(actor, target) {
 }
 
 function denyUnlessSuper(req, res) {
-  if (req.admin?.role === 'super_admin') return false;
-  res.status(403).json({ error: 'Only an ICT super admin can add or remove provinces, districts, and wards.' });
+  if (['super_admin', 'org_admin', 'admin'].includes(req.admin?.role)) return false;
+  res.status(403).json({ error: 'Sign in as an admin to add or remove districts and wards.' });
   return true;
 }
 

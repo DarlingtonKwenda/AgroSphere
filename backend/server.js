@@ -807,9 +807,7 @@ app.get('/api/districts', async (req, res) => {
     const [rows] = await pool.query(
       'SELECT DISTINCT province, city FROM locations WHERE city IS NOT NULL AND city <> "" ORDER BY city'
     );
-    const districts = rows.map((row) => ({ ...row, kind: 'district' }));
-    const hubs = FINAL_HUBS.map((city) => ({ province: 'Final hub', city, kind: 'final_hub' }));
-    res.json([...districts, ...hubs]);
+    res.json(rows.map((row) => ({ ...row, kind: 'district' })));
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -830,10 +828,7 @@ async function loadFieldDirectory() {
   const [districtRows] = await pool.query(
     'SELECT DISTINCT province, city FROM locations WHERE city IS NOT NULL AND city <> "" ORDER BY city'
   );
-  const places = [
-    ...districtRows.map((row) => ({ ...row, kind: 'district' })),
-    ...FINAL_HUBS.map((city) => ({ province: 'Final hub', city, kind: 'final_hub' })),
-  ];
+  const places = districtRows.map((row) => ({ ...row, kind: 'district' }));
   return { agents, places, locations, wardHubs, products, processedProducts, processingCenters, inputCatalog, trainings, surveyTemplates, certifications };
 }
 
@@ -1118,9 +1113,29 @@ app.delete('/api/admin/ward-hubs/:id', async (req, res) => {
   res.json({ success: true });
 });
 
+app.delete('/api/admin/locations/district/:city', async (req, res) => {
+  if (denyUnlessSuper(req, res)) return;
+  const city = decodeURIComponent(req.params.city || '').trim();
+  if (!city) return res.status(400).json({ error: 'Name the district to remove.' });
+  await pool.query('DELETE FROM locations WHERE LOWER(city) = LOWER(?)', [city]);
+  await pool.query('DELETE FROM ward_hubs WHERE LOWER(city) = LOWER(?)', [city]);
+  res.json({ success: true });
+});
+
 app.delete('/api/admin/locations/:id', async (req, res) => {
   if (denyUnlessSuper(req, res)) return;
+  const [rows] = await pool.query('SELECT city FROM locations WHERE id = ?', [req.params.id]);
   await pool.query('DELETE FROM locations WHERE id = ?', [req.params.id]);
+  const city = rows[0]?.city;
+  if (city) {
+    const [[{ remaining }]] = await pool.query(
+      'SELECT COUNT(*) AS remaining FROM locations WHERE LOWER(city) = LOWER(?)',
+      [city]
+    );
+    if (Number(remaining) === 0) {
+      await pool.query('DELETE FROM ward_hubs WHERE LOWER(city) = LOWER(?)', [city]);
+    }
+  }
   res.json({ success: true });
 });
 
@@ -2022,10 +2037,7 @@ app.get('/api/dashboard', async (req, res) => {
 
     const aggregation = await fetchAggregation(hasCity ? city : null);
     const buyerFloats = await fetchFloats(hasCity ? city : 'ALL');
-    const [cities] = await pool.query('SELECT DISTINCT city FROM locations ORDER BY city');
-    for (const hub of FINAL_HUBS) {
-      if (!cities.some((row) => String(row.city).toLowerCase() === hub.toLowerCase())) cities.push({ city: hub });
-    }
+    const [cities] = await pool.query('SELECT DISTINCT city FROM locations WHERE city IS NOT NULL AND city <> "" ORDER BY city');
 
     const totalWeightKg = purchases.reduce((sum, p) => sum + Number(p.weight_kg || 0), 0);
     const totalSpentUsd = purchases.reduce((sum, p) => sum + Number(p.total_payment || 0), 0);

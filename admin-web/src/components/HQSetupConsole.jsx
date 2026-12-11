@@ -16,7 +16,6 @@ import {
   Sprout,
 } from 'lucide-react';
 import { API_URL } from '../config';
-import { FINAL_HUBS } from '../utils/aggregation';
 import { api } from '../api';
 import ListPager, { usePagedRows } from './ListPager';
 
@@ -37,7 +36,6 @@ export default function HQSetupConsole({
   const appReleases = Array.isArray(config?.appReleases) ? config.appReleases : [];
   const productPage = usePagedRows(products, 'products');
   const inputPage = usePagedRows(inputCatalog, 'inputs');
-  const locationPage = usePagedRows(locations, 'wards');
   const trainingPage = usePagedRows(trainings, 'training');
   const surveyPage = usePagedRows(surveyTemplates, 'surveys');
   const certPage = usePagedRows(certifications, 'certifications');
@@ -299,7 +297,7 @@ export default function HQSetupConsole({
           </div>
 
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 16 }}>
-            {menuCards.filter((item) => item.id !== 'wards' || actorRole === 'super_admin').map((item) => {
+            {menuCards.map((item) => {
               const Icon = item.icon;
               return (
                 <button
@@ -337,7 +335,7 @@ export default function HQSetupConsole({
             <ArrowLeft size={15} /> All HQ Settings
           </button>
 
-          {menuCards.filter((item) => item.id !== 'wards' || actorRole === 'super_admin').map((m) => (
+          {menuCards.map((m) => (
             <button
               key={m.id}
               type="button"
@@ -427,29 +425,52 @@ export default function HQSetupConsole({
         </div>
       )}
 
-      {section === 'wards' && actorRole === 'super_admin' && (
+      {section === 'wards' && (
         <div className="card">
-          <h3>Provinces, Cities &amp; Wards</h3>
+          <h3>Districts and wards</h3>
+          <p style={{ fontSize: 13, color: '#4b5563', marginBottom: 12 }}>
+            Remove a district you do not work with, or remove a single ward. Farmer records already saved are left as they are.
+          </p>
           <form className="inline-form" onSubmit={addLocation}>
             <input className="inline-input" placeholder="Province" value={locForm.province} onChange={(e) => setLocForm({ ...locForm, province: e.target.value })} />
-            <input className="inline-input" placeholder="City (e.g. Kadoma)" value={locForm.city} onChange={(e) => setLocForm({ ...locForm, city: e.target.value })} />
+            <input className="inline-input" placeholder="District (e.g. Kadoma)" value={locForm.city} onChange={(e) => setLocForm({ ...locForm, city: e.target.value })} />
             <input className="inline-input" placeholder="Ward (e.g. Ward 3)" value={locForm.ward} onChange={(e) => setLocForm({ ...locForm, ward: e.target.value })} />
-            <button className="btn-sm-green" type="submit">Add Ward</button>
+            <button className="btn-sm-green" type="submit">Add ward</button>
           </form>
-          <div className="table-wrap">
-            <table>
-              <thead><tr><th>Province</th><th>City</th><th>Ward</th><th style={{ width: 70 }}></th></tr></thead>
-              <tbody>
-                {locationPage.pageRows.map((l) => (
-                  <tr key={l.id}>
-                    <td>{l.province}</td><td><strong>{l.city}</strong></td><td>{l.ward}</td>
-                    <td><button className="btn-del" onClick={() => delItem(`/api/admin/locations/${l.id}`)}><Trash2 size={14} /></button></td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          <ListPager state={locationPage} />
+          {[...new Set(locations.map((row) => row.city).filter(Boolean))].sort((a, b) => a.localeCompare(b)).map((city) => {
+            const wards = locations.filter((row) => row.city === city);
+            return (
+              <div key={city} style={{ marginTop: 16 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 8 }}>
+                  <strong>{city}{wards[0]?.province ? ` · ${wards[0].province}` : ''}</strong>
+                  <button
+                    className="btn-del"
+                    type="button"
+                    onClick={() => {
+                      if (window.confirm(`Remove ${city} and its ${wards.length} ward${wards.length === 1 ? '' : 's'} from the lists?`)) {
+                        delItem(`/api/admin/locations/district/${encodeURIComponent(city)}`);
+                      }
+                    }}
+                  >
+                    Delete district
+                  </button>
+                </div>
+                <div className="table-wrap">
+                  <table>
+                    <thead><tr><th>Ward</th><th style={{ width: 90 }}></th></tr></thead>
+                    <tbody>
+                      {wards.map((row) => (
+                        <tr key={row.id}>
+                          <td>{row.ward}</td>
+                          <td><button className="btn-del" type="button" onClick={() => delItem(`/api/admin/locations/${row.id}`)}><Trash2 size={14} /></button></td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            );
+          })}
         </div>
       )}
 
@@ -570,9 +591,6 @@ export default function HQSetupConsole({
             <select className="inline-input" value={agentForm.city} onChange={(e) => setAgentForm({ ...agentForm, city: e.target.value })}>
               <option value="">District</option>
               {[...new Set(locations.map((row) => row.city).filter(Boolean))].sort((a, b) => a.localeCompare(b)).map((name) => (
-                <option key={name} value={name}>{name}</option>
-              ))}
-              {FINAL_HUBS.map((name) => (
                 <option key={name} value={name}>{name}</option>
               ))}
             </select>
