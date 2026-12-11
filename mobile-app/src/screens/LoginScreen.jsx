@@ -1,88 +1,27 @@
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import { Sprout, Eye, EyeOff } from 'lucide-react';
-import { API_URL, getApiUrl, getSavedHqAddress, isInstalledApp, normalizeHqAddress, saveHqAddress } from '../sync';
-import { matchOfflineLogin, readDirectory, saveDirectory } from '../offlineLogin';
-import { FINAL_HUBS } from '../aggregation';
+import { API_URL, getSavedHqAddress, isInstalledApp, normalizeHqAddress, saveHqAddress } from '../sync';
+import { matchOfflineLogin, readDirectory } from '../offlineLogin';
 
 export default function LoginScreen({ onSuccess }) {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
-  const [city, setCity] = useState('');
-  const [districts, setDistricts] = useState([]);
   const [showPass, setShowPass] = useState(false);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
-  const [savedOnPhone, setSavedOnPhone] = useState(false);
-  const [placeMessage, setPlaceMessage] = useState('');
   const installed = isInstalledApp();
   const [hq, setHq] = useState(() => getSavedHqAddress());
-  const placesFromNetwork = useRef(false);
-
-  const keepPlace = (row) => {
-    const name = String(row?.city || '').trim().toLowerCase();
-    if (name === 'msc ah') return false;
-    if (row?.kind === 'final_hub') {
-      return FINAL_HUBS.some((hub) => hub.toLowerCase() === name);
-    }
-    return true;
-  };
-
-  const hubPlaces = () => FINAL_HUBS.map((name) => ({ province: 'Final hub', city: name, kind: 'final_hub' }));
-
-  const loadPlaces = async (address) => {
-    const base = installed ? normalizeHqAddress(address) : getApiUrl();
-    if (installed && !base) {
-      setPlaceMessage('Enter the office computer address, for example 192.168.1.20:5000, so this phone can load the districts.');
-      return;
-    }
-    if (installed) saveHqAddress(base);
-    try {
-      const res = await fetch(`${base}/api/districts`, { signal: AbortSignal.timeout(8000) });
-      const rows = res.ok ? await res.json() : [];
-      const places = Array.isArray(rows) ? rows.filter(keepPlace) : [];
-      if (places.length) {
-        placesFromNetwork.current = true;
-        setDistricts(places);
-        setPlaceMessage('');
-        saveDirectory({ places }).catch(() => {});
-        return;
-      }
-      setPlaceMessage('The office did not send the district list. Check that AgroSphere is running on that computer.');
-    } catch {
-      setPlaceMessage('This phone cannot reach the office. Use the computer’s address and keep both on the same Wi-Fi.');
-    }
-  };
-
-  useEffect(() => {
-    readDirectory().then((directory) => {
-      if (placesFromNetwork.current) return;
-      const places = (directory?.places || []).filter(keepPlace);
-      if (places.length) {
-        setDistricts(places);
-        setSavedOnPhone(true);
-        if (places.length !== (directory?.places || []).length) {
-          saveDirectory({ places }).catch(() => {});
-        }
-      } else if (installed) {
-        setDistricts(hubPlaces());
-      }
-    }).catch(() => {
-      if (installed) setDistricts(hubPlaces());
-    });
-    if (!installed && !navigator.onLine) return;
-    loadPlaces(installed ? getSavedHqAddress() : getApiUrl());
-  }, []);
 
   const submitLogin = async (event) => {
     event.preventDefault();
     setError('');
-    if (!username.trim() || !password || !city) {
-      setError('Enter your name, PIN, and where you are working today.');
+    if (!username.trim() || !password) {
+      setError('Enter your name and PIN.');
       return;
     }
     if (installed) saveHqAddress(hq);
     setLoading(true);
-    const body = { username: username.trim(), password, city };
+    const body = { username: username.trim(), password };
     try {
       if (navigator.onLine) {
         try {
@@ -123,10 +62,10 @@ export default function LoginScreen({ onSuccess }) {
       <div className="login-brand">
         <div className="login-kicker">
           <Sprout size={14} />
-          AgroSphere
+          Field app
         </div>
-        <h1>Sign in for the field day</h1>
-        <p>Sign in with your name, then choose where you are working. After this phone has connected once, sign-in works without Wi-Fi. Internet is for sync.</p>
+        <h1>Sign in</h1>
+        <p>Enter your name and PIN. The office sets which district this login is for. After this phone has connected once, you can sign in without a signal.</p>
       </div>
 
       <form className="login-pass" onSubmit={submitLogin}>
@@ -137,13 +76,13 @@ export default function LoginScreen({ onSuccess }) {
         <input
           id="district-account"
           className="login-field"
-          placeholder="Cynthia Zhawu"
+          placeholder="Your name"
           value={username}
           onChange={(event) => setUsername(event.target.value)}
           autoComplete="username"
         />
 
-        <label className="login-label" htmlFor="district-pin">Access PIN</label>
+        <label className="login-label" htmlFor="district-pin">PIN</label>
         <div className="login-pin">
           <input
             id="district-pin"
@@ -168,11 +107,7 @@ export default function LoginScreen({ onSuccess }) {
               placeholder="192.168.1.20:5000"
               value={hq}
               onChange={(event) => setHq(event.target.value)}
-              onBlur={() => {
-                const next = normalizeHqAddress(hq);
-                setHq(next);
-                loadPlaces(next);
-              }}
+              onBlur={() => setHq(normalizeHqAddress(hq))}
               autoCapitalize="none"
               autoCorrect="off"
               inputMode="url"
@@ -180,28 +115,8 @@ export default function LoginScreen({ onSuccess }) {
           </>
         )}
 
-        <label className="login-label" htmlFor="working-district">Where you are working today</label>
-        <select id="working-district" className="login-field" value={city} onChange={(event) => setCity(event.target.value)}>
-          <option value="">Choose a district or final hub</option>
-          <optgroup label="Districts">
-            {districts.filter((row) => row.kind !== 'final_hub').map((row) => (
-              <option key={row.city} value={row.city}>{row.city}</option>
-            ))}
-          </optgroup>
-          <optgroup label="Final hubs">
-            {districts.filter((row) => row.kind === 'final_hub' && keepPlace(row)).map((row) => (
-              <option key={row.city} value={row.city}>{row.city}</option>
-            ))}
-          </optgroup>
-        </select>
-        <p style={{ fontSize: 12, color: '#4b5563', margin: '8px 0 0' }}>
-          {placeMessage || (savedOnPhone
-            ? 'Names and places are saved on this phone, so you can sign in without Wi-Fi.'
-            : 'The first sign-in on this phone needs the office computer. After that, Wi-Fi is only needed to sync.')}
-        </p>
-
         <button type="submit" className="login-go" disabled={loading}>
-          {loading ? 'Signing you in...' : 'Enter the field'}
+          {loading ? 'Signing in...' : 'Sign in'}
         </button>
       </form>
     </div>

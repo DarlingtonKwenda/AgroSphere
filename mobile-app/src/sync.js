@@ -70,6 +70,7 @@ export async function getPendingCount() {
     db.agg_extractions.where('syncStatus').equals('pending').count(),
     db.agg_dispatches.where('syncStatus').equals('pending').count(),
     db.field_activities.where('syncStatus').equals('pending').count(),
+    db.contracts.where('syncStatus').equals('pending').count(),
   ]);
   return counts.reduce((a, b) => a + b, 0);
 }
@@ -79,7 +80,7 @@ export async function syncPendingData() {
     return { status: 'offline', syncedCount: 0 };
   }
 
-  const [farmers, mappings, purchases, inputSupplies, trainings, surveys, processing, loadings, offloads, cleanings, extractions, dispatches, fieldActivities] = await Promise.all([
+  const [farmers, mappings, purchases, inputSupplies, trainings, surveys, processing, loadings, offloads, cleanings, extractions, dispatches, fieldActivities, contracts] = await Promise.all([
     db.farmers.where('syncStatus').equals('pending').toArray(),
     db.mappings.where('syncStatus').equals('pending').toArray(),
     db.purchases.where('syncStatus').equals('pending').toArray(),
@@ -93,6 +94,7 @@ export async function syncPendingData() {
     db.agg_extractions.where('syncStatus').equals('pending').toArray(),
     db.agg_dispatches.where('syncStatus').equals('pending').toArray(),
     db.field_activities.where('syncStatus').equals('pending').toArray(),
+    db.contracts.where('syncStatus').equals('pending').toArray(),
   ]);
 
   const totalPending =
@@ -108,7 +110,8 @@ export async function syncPendingData() {
     cleanings.length +
     extractions.length +
     dispatches.length +
-    fieldActivities.length;
+    fieldActivities.length +
+    contracts.length;
 
   if (totalPending === 0) {
     return { status: 'synced', syncedCount: 0 };
@@ -132,6 +135,7 @@ export async function syncPendingData() {
         extractions,
         dispatches,
         fieldActivities,
+        contracts,
       }),
     });
 
@@ -153,6 +157,7 @@ export async function syncPendingData() {
         db.agg_extractions.where('syncStatus').equals('pending').modify({ syncStatus: 'synced' }),
         db.agg_dispatches.where('syncStatus').equals('pending').modify({ syncStatus: 'synced' }),
         db.field_activities.where('syncStatus').equals('pending').modify({ syncStatus: 'synced' }),
+        db.contracts.where('syncStatus').equals('pending').modify({ syncStatus: 'synced' }),
       ]);
       return { status: 'synced', syncedCount: totalPending };
     }

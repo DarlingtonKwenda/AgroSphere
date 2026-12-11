@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   Trash2,
   Pencil,
@@ -8,46 +8,48 @@ import {
   DollarSign,
   MapPin,
   GraduationCap,
+  ListChecks,
+  Award,
   Smartphone,
   Package,
-  Factory,
   Download,
   Sprout,
-  Wallet,
 } from 'lucide-react';
 import { API_URL } from '../config';
-import { api } from '../api';
 import { FINAL_HUBS } from '../utils/aggregation';
+import { api } from '../api';
 import ListPager, { usePagedRows } from './ListPager';
-import BuyerCashPanel from './BuyerCashPanel';
 
 export default function HQSetupConsole({
   actorRole = 'admin',
   config,
   onUpdated,
-  floats = [],
-  purchases = [],
-  cities = [],
-  city = 'ALL',
+  openSection = 'menu',
 }) {
   const locations = Array.isArray(config?.locations) ? config.locations : [];
-  const wardHubs = Array.isArray(config?.wardHubs) ? config.wardHubs : [];
   const products = Array.isArray(config?.products) ? config.products : [];
   const processedProducts = Array.isArray(config?.processedProducts) ? config.processedProducts : [];
   const inputCatalog = Array.isArray(config?.inputCatalog) ? config.inputCatalog : [];
   const trainings = Array.isArray(config?.trainings) ? config.trainings : [];
+  const surveyTemplates = Array.isArray(config?.surveyTemplates) ? config.surveyTemplates : [];
+  const certifications = Array.isArray(config?.certifications) ? config.certifications : [];
   const agents = Array.isArray(config?.agents) ? config.agents : [];
   const appReleases = Array.isArray(config?.appReleases) ? config.appReleases : [];
   const productPage = usePagedRows(products, 'products');
   const inputPage = usePagedRows(inputCatalog, 'inputs');
   const locationPage = usePagedRows(locations, 'wards');
-  const wardHubPage = usePagedRows(wardHubs, 'ward-hubs');
   const trainingPage = usePagedRows(trainings, 'training');
+  const surveyPage = usePagedRows(surveyTemplates, 'surveys');
+  const certPage = usePagedRows(certifications, 'certifications');
   const agentPage = usePagedRows(agents, 'agents');
   const processedPage = usePagedRows(processedProducts, 'processed');
   const releasePage = usePagedRows(appReleases, 'releases');
 
-  const [section, setSection] = useState('menu');
+  const [section, setSection] = useState(openSection);
+
+  useEffect(() => {
+    setSection(openSection || 'menu');
+  }, [openSection]);
   const [statusMsg, setStatusMsg] = useState('');
 
   const [newProd, setNewProd] = useState({ name: '', price_per_kg: '' });
@@ -55,14 +57,16 @@ export default function HQSetupConsole({
   const [editingPrice, setEditingPrice] = useState('');
 
   const [locForm, setLocForm] = useState({ province: '', city: '', ward: '' });
-  const [hubForm, setHubForm] = useState({ city: '', name: '' });
 
   const [trainTitle, setTrainTitle] = useState('');
   const [trainNotes, setTrainNotes] = useState('');
   const [trainFile, setTrainFile] = useState(null);
   const [uploadingTrain, setUploadingTrain] = useState(false);
 
-  const [agentForm, setAgentForm] = useState({ full_name: '', password: '' });
+  const [certName, setCertName] = useState('');
+  const [surveyTitle, setSurveyTitle] = useState('');
+  const [surveyQuestions, setSurveyQuestions] = useState('');
+  const [agentForm, setAgentForm] = useState({ full_name: '', password: '', city: '' });
   const [procProdForm, setProcProdForm] = useState({ name: '', source_crop: '', unit: 'Litres' });
   const [inputForm, setInputForm] = useState({ name: '', unit: 'kg', unit_cost: '' });
 
@@ -164,14 +168,47 @@ export default function HQSetupConsole({
     }
   };
 
-  const addAgent = async (e) => {
+  const addCertification = async (e) => {
     e.preventDefault();
-    if (!agentForm.full_name.trim() || !agentForm.password) {
-      alert('Enter the person\'s name and a PIN.');
+    if (!certName.trim()) {
+      alert('Enter the certification name.');
       return;
     }
-    const ok = await requestJson('/api/admin/agents', 'POST', { full_name: agentForm.full_name.trim(), password: agentForm.password }, `Saved field login for ${agentForm.full_name.trim()}.`);
-    if (ok) setAgentForm({ full_name: '', password: '' });
+    const ok = await requestJson('/api/admin/certifications', 'POST', { name: certName.trim() }, `Saved certification "${certName.trim()}".`);
+    if (ok) setCertName('');
+  };
+
+  const addSurvey = async (e) => {
+    e.preventDefault();
+    const questions = surveyQuestions.split('\n').map((line) => line.trim()).filter(Boolean).map((line) => {
+      const splitAt = line.indexOf(':');
+      const label = splitAt === -1 ? line : line.slice(0, splitAt).trim();
+      const options = splitAt === -1 ? [] : line.slice(splitAt + 1).split(',').map((item) => item.trim()).filter(Boolean);
+      return { label, options };
+    }).filter((item) => item.label);
+    if (!surveyTitle.trim() || !questions.length) {
+      alert('Enter a survey name and at least one question.');
+      return;
+    }
+    const ok = await requestJson('/api/admin/surveys', 'POST', { title: surveyTitle.trim(), questions }, `Saved survey "${surveyTitle.trim()}".`);
+    if (ok) {
+      setSurveyTitle('');
+      setSurveyQuestions('');
+    }
+  };
+
+  const addAgent = async (e) => {
+    e.preventDefault();
+    if (!agentForm.full_name.trim() || !agentForm.password || !agentForm.city) {
+      alert('Enter the person\'s name, a PIN, and the district this login is for.');
+      return;
+    }
+    const ok = await requestJson('/api/admin/agents', 'POST', {
+      full_name: agentForm.full_name.trim(),
+      password: agentForm.password,
+      city: agentForm.city,
+    }, `Saved field login for ${agentForm.full_name.trim()}.`);
+    if (ok) setAgentForm({ full_name: '', password: '', city: '' });
   };
 
   const addProcessedProduct = async (e) => {
@@ -230,31 +267,24 @@ export default function HQSetupConsole({
     onUpdated();
   };
 
-  const uniqueCities = Object.values(
-    locations.reduce((acc, l) => {
-      if (l.city && !acc[l.city]) acc[l.city] = l;
-      return acc;
-    }, {})
-  );
-
   const latestRelease = appReleases[0] || null;
 
   const menuCards = [
-    { id: 'cash', title: 'Buyer Cash', desc: 'Cash given to a person for the district they are going to', count: floats.length, icon: Wallet, bg: '#fef3c7', color: '#b45309' },
-    { id: 'products', title: 'Raw Products & Prices', desc: 'Set official crops & $/kg buying rates', count: products.length, icon: DollarSign, bg: '#ecfdf5', color: '#14452b' },
-    { id: 'inputs', title: 'Input Supply Catalog', desc: 'Set seeds, compost & tools offered', count: inputCatalog.length, icon: Sprout, bg: '#d1fae5', color: '#047857' },
-    { id: 'wards', title: 'Provinces, Cities & Wards', desc: 'Manage geographical hierarchy', count: locations.length, icon: MapPin, bg: '#eff6ff', color: '#1d4ed8' },
-    { id: 'training', title: 'Training & Materials', desc: 'Upload videos, PDFs & lesson notes', count: trainings.length, icon: GraduationCap, bg: '#f5f3ff', color: '#6d28d9' },
-    { id: 'agents', title: 'Field Logins', desc: 'Each person signs in by name, then picks a district or final hub', count: agents.length, icon: Smartphone, bg: '#fffbeb', color: '#b45309' },
-    { id: 'processed', title: 'Processed Products', desc: 'Define oils, powders & output units', count: processedProducts.length, icon: Package, bg: '#f0fdfa', color: '#0f766e' },
-    { id: 'centers', title: 'Aggregation Hubs', desc: 'Ward hubs plus the company final hubs', count: wardHubs.length + FINAL_HUBS.length, icon: Factory, bg: '#f3f4f6', color: '#374151' },
-    { id: 'releases', title: 'Mobile App Releases (APK)', desc: 'First-install file. Phones refresh software without a new download', count: appReleases.length, icon: Download, bg: '#dbeafe', color: '#1e40af' },
+    { id: 'products', title: 'Crop prices', desc: 'Crops and the price per kilogram', count: products.length, icon: DollarSign, bg: '#e8ead4', color: '#3e4216' },
+    { id: 'inputs', title: 'Input list', desc: 'Seed, compost, and tools that can be given out', count: inputCatalog.length, icon: Sprout, bg: '#6e7330', color: '#f5f6f0' },
+    { id: 'wards', title: 'Locations', desc: 'Provinces, districts, and wards', count: locations.length, icon: MapPin, bg: '#ffffff', color: '#14110e' },
+    { id: 'training', title: 'Training files', desc: 'Notes, documents, and videos for lessons', count: trainings.length, icon: GraduationCap, bg: '#f5f6f0', color: '#6e7330' },
+    { id: 'surveys', title: 'Surveys', desc: 'Questions the phone asks a farmer', count: surveyTemplates.length, icon: ListChecks, bg: '#e8ead4', color: '#3e4216' },
+    { id: 'certifications', title: 'Certifications', desc: 'Training certificates a farmer can select', count: certifications.length, icon: Award, bg: '#f8ecd4', color: '#8a4e12' },
+    { id: 'agents', title: 'Field staff', desc: 'Phone logins, each set to one district', count: agents.length, icon: Smartphone, bg: '#6e7330', color: '#fffaf0' },
+    { id: 'processed', title: 'Processed goods', desc: 'Oils, meals, and how they are measured', count: processedProducts.length, icon: Package, bg: '#6e7330', color: '#fffaf0' },
+    { id: 'releases', title: 'Phone app files', desc: 'The install file. Later updates arrive on the next sync', count: appReleases.length, icon: Download, bg: '#b06820', color: '#fffaf0' },
   ];
 
   return (
     <div>
       {statusMsg && (
-        <div className="card" style={{ background: '#d1fae5', borderColor: '#16a34a', color: '#065f46', padding: 12 }}>
+        <div className="card" style={{ background: '#e8ead4', borderColor: '#6e7330', color: '#3e4216', padding: 12 }}>
           <strong>✅ {statusMsg}</strong>
         </div>
       )}
@@ -281,7 +311,7 @@ export default function HQSetupConsole({
                 >
                   <div>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
-                      <div style={{ width: 46, height: 46, borderRadius: 12, background: item.bg, color: item.color, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                      <div style={{ width: 46, height: 46, borderRadius: 0, background: item.bg, color: item.color, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                         <Icon size={22} />
                       </div>
                       <span className="badge badge-green">{item.count} items</span>
@@ -289,7 +319,7 @@ export default function HQSetupConsole({
                     <h3 style={{ marginBottom: 6 }}>{item.title}</h3>
                     <p style={{ fontSize: 13, color: '#6b7280' }}>{item.desc}</p>
                   </div>
-                  <div style={{ marginTop: 14, fontSize: 13, fontWeight: 700, color: '#245c3c' }}>{item.id === 'cash' ? 'Open cash book →' : 'Open Settings →'}</div>
+                  <div style={{ marginTop: 14, fontSize: 13, fontWeight: 700, color: '#6e7330' }}>Open →</div>
                 </button>
               );
             })}
@@ -302,7 +332,7 @@ export default function HQSetupConsole({
           <button
             type="button"
             onClick={() => setSection('menu')}
-            style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '8px 14px', borderRadius: 10, border: '1px solid #d1d5db', background: 'white', color: '#14452b', fontWeight: 700, fontSize: 13, cursor: 'pointer' }}
+            style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '8px 14px', borderRadius: 0, border: '1px solid #d1d5db', background: 'white', color: '#14110e', fontWeight: 700, fontSize: 13, cursor: 'pointer' }}
           >
             <ArrowLeft size={15} /> All HQ Settings
           </button>
@@ -312,23 +342,12 @@ export default function HQSetupConsole({
               key={m.id}
               type="button"
               onClick={() => setSection(m.id)}
-              style={{ padding: '7px 12px', borderRadius: 999, border: section === m.id ? '1px solid #245c3c' : '1px solid #e5e7eb', background: section === m.id ? '#245c3c' : 'white', color: section === m.id ? 'white' : '#4b5563', fontWeight: 600, fontSize: 12, cursor: 'pointer' }}
+              style={{ padding: '7px 12px', borderRadius: 0, border: section === m.id ? '1px solid #6e7330' : '1px solid #e5e7eb', background: section === m.id ? '#6e7330' : 'white', color: section === m.id ? 'white' : '#4b5563', fontWeight: 600, fontSize: 12, cursor: 'pointer' }}
             >
               {m.title}
             </button>
           ))}
         </div>
-      )}
-
-      {section === 'cash' && (
-        <BuyerCashPanel
-          floats={floats}
-          purchases={purchases}
-          cities={cities}
-          agents={agents}
-          city={city}
-          onChanged={onUpdated}
-        />
       )}
 
       {section === 'products' && (
@@ -359,12 +378,12 @@ export default function HQSetupConsole({
                         <div style={{ display: 'flex', gap: 6 }}>
                           {isEditing ? (
                             <>
-                              <button type="button" className="btn-del" style={{ background: '#d1fae5', color: '#065f46' }} onClick={() => saveEditedPrice(p)}><Check size={14} /></button>
+                              <button type="button" className="btn-del" style={{ background: '#e8ead4', color: '#3e4216' }} onClick={() => saveEditedPrice(p)}><Check size={14} /></button>
                               <button type="button" className="btn-del" style={{ background: '#e5e7eb', color: '#374151' }} onClick={() => setEditingProdId(null)}><X size={14} /></button>
                             </>
                           ) : (
                             <>
-                              <button type="button" className="btn-del" style={{ background: '#dbeafe', color: '#1d4ed8' }} onClick={() => { setEditingProdId(p.id); setEditingPrice(String(p.price_per_kg)); }}><Pencil size={14} /></button>
+                              <button type="button" className="btn-del" style={{ background: '#e8ead4', color: '#6e7330' }} onClick={() => { setEditingProdId(p.id); setEditingPrice(String(p.price_per_kg)); }}><Pencil size={14} /></button>
                               <button type="button" className="btn-del" onClick={() => delItem(`/api/admin/products/${p.id}`)}><Trash2 size={14} /></button>
                             </>
                           )}
@@ -459,7 +478,7 @@ export default function HQSetupConsole({
                     <td style={{ fontSize: 13, maxWidth: 320 }}>{t.material_content || '-'}</td>
                     <td style={{ fontSize: 13 }}>
                       {t.material_file_url ? (
-                        <a href={`${API_URL}${t.material_file_url}`} target="_blank" rel="noreferrer" style={{ color: '#1565c0', fontWeight: 600 }}>
+                        <a href={`${API_URL}${t.material_file_url}`} target="_blank" rel="noreferrer" style={{ color: '#6e7330', fontWeight: 600 }}>
                           {t.material_file_type?.startsWith('video/') ? '🎬 Video: ' : '📎 '}{t.material_file_name}
                         </a>
                       ) : '-'}
@@ -474,25 +493,100 @@ export default function HQSetupConsole({
         </div>
       )}
 
+      {section === 'surveys' && (
+        <div className="card">
+          <h3>Survey questions</h3>
+          <p style={{ fontSize: 13, color: '#4b5563', marginBottom: 12 }}>
+            One question on each line. To give choices, add a colon and separate the choices with commas. Example: How is the crop?: Good, Average, Poor
+          </p>
+          <form onSubmit={addSurvey} style={{ marginBottom: 18 }}>
+            <input className="inline-input" style={{ width: '100%', marginBottom: 8 }} placeholder="Survey name" value={surveyTitle} onChange={(e) => setSurveyTitle(e.target.value)} />
+            <textarea className="inline-input" style={{ width: '100%', marginBottom: 8 }} rows={6} placeholder={'How is the crop?: Good, Average, Poor\nAny pests seen?'} value={surveyQuestions} onChange={(e) => setSurveyQuestions(e.target.value)} />
+            <button className="btn-sm-green" type="submit">Save survey</button>
+          </form>
+          <div className="table-wrap">
+            <table>
+              <thead><tr><th>Survey</th><th>Questions</th><th style={{ width: 70 }}></th></tr></thead>
+              <tbody>
+                {surveyPage.pageRows.map((row) => {
+                  let count = 0;
+                  try {
+                    const parsed = typeof row.questions === 'string' ? JSON.parse(row.questions) : row.questions;
+                    count = Array.isArray(parsed) ? parsed.length : 0;
+                  } catch {
+                    count = 0;
+                  }
+                  return (
+                    <tr key={row.id}>
+                      <td><strong>{row.title}</strong></td>
+                      <td>{count}</td>
+                      <td><button className="btn-del" type="button" onClick={() => delItem(`/api/admin/surveys/${row.id}`)}><Trash2 size={14} /></button></td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+          <ListPager state={surveyPage} />
+        </div>
+      )}
+
+      {section === 'certifications' && (
+        <div className="card">
+          <h3>Certifications</h3>
+          <p style={{ fontSize: 13, color: '#4b5563', marginBottom: 12 }}>
+            These names appear on the phone when a farmer is registered. The officer selects the ones that farmer has been trained on.
+          </p>
+          <form className="inline-form" onSubmit={addCertification}>
+            <input className="inline-input" placeholder="Certification name" value={certName} onChange={(e) => setCertName(e.target.value)} />
+            <button className="btn-sm-green" type="submit">Add certification</button>
+          </form>
+          <div className="table-wrap">
+            <table>
+              <thead><tr><th>Certification</th><th style={{ width: 70 }}></th></tr></thead>
+              <tbody>
+                {certPage.pageRows.map((row) => (
+                  <tr key={row.id}>
+                    <td><strong>{row.name}</strong></td>
+                    <td><button className="btn-del" type="button" onClick={() => delItem(`/api/admin/certifications/${row.id}`)}><Trash2 size={14} /></button></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <ListPager state={certPage} />
+        </div>
+      )}
+
       {section === 'agents' && (
         <div className="card">
           <h3>Field logins</h3>
           <p style={{ fontSize: 13, color: '#4b5563', marginBottom: 12 }}>
-            Add each person by name and PIN. They sign in as themselves, then choose a district or a final hub for that day. Buying, loading, offloading, cleaning, oil extraction, and dispatch are saved under that name.
+            Add each person by name and PIN, and choose the district this login belongs to. They sign in with that name and PIN. The phone no longer asks them to pick a district.
           </p>
           <form className="inline-form" onSubmit={addAgent}>
             <input className="inline-input" placeholder="Person's name" value={agentForm.full_name} onChange={(e) => setAgentForm({ ...agentForm, full_name: e.target.value })} />
             <input className="inline-input" placeholder="PIN" value={agentForm.password} onChange={(e) => setAgentForm({ ...agentForm, password: e.target.value })} />
+            <select className="inline-input" value={agentForm.city} onChange={(e) => setAgentForm({ ...agentForm, city: e.target.value })}>
+              <option value="">District</option>
+              {[...new Set(locations.map((row) => row.city).filter(Boolean))].sort((a, b) => a.localeCompare(b)).map((name) => (
+                <option key={name} value={name}>{name}</option>
+              ))}
+              {FINAL_HUBS.map((name) => (
+                <option key={name} value={name}>{name}</option>
+              ))}
+            </select>
             <button className="btn-sm-green" type="submit">Save field login</button>
           </form>
           <div className="table-wrap">
             <table>
-              <thead><tr><th>Name</th><th>Signs in as</th><th>PIN</th><th style={{ width: 70 }}></th></tr></thead>
+              <thead><tr><th>Name</th><th>Signs in as</th><th>District</th><th>PIN</th><th style={{ width: 70 }}></th></tr></thead>
               <tbody>
                 {agentPage.pageRows.map((a) => (
                   <tr key={a.id}>
                     <td><strong>{a.full_name || a.username}</strong></td>
                     <td><span className="code-pill">{a.username}</span></td>
+                    <td>{a.city || 'Not set'}</td>
                     <td><code>{a.password}</code></td>
                     <td><button className="btn-del" onClick={() => delItem(`/api/admin/agents/${a.id}`)}><Trash2 size={14} /></button></td>
                   </tr>
@@ -535,70 +629,14 @@ export default function HQSetupConsole({
         </div>
       )}
 
-      {section === 'centers' && (
-        <div className="card">
-          <h3>Aggregation hubs</h3>
-          <p style={{ fontSize: 13, color: '#4b5563', marginBottom: 12 }}>
-            A district can have one ward hub or several. Wards in that district can all offload into the same ward hub, and the hub keeps one combined weight. That combined weight is what is loaded to a final hub. The final hubs are fixed for the company.
-          </p>
-          <form className="inline-form" onSubmit={async (e) => {
-            e.preventDefault();
-            if (!hubForm.city || !hubForm.name.trim()) {
-              alert('Choose the district and name the ward hub.');
-              return;
-            }
-            const ok = await requestJson('/api/admin/ward-hubs', 'POST', { city: hubForm.city, name: hubForm.name.trim() }, `Added ${hubForm.name.trim()}.`);
-            if (ok) setHubForm({ city: '', name: '' });
-          }}>
-            <select className="inline-input" value={hubForm.city} onChange={(e) => setHubForm({ ...hubForm, city: e.target.value })}>
-              <option value="">-- District --</option>
-              {uniqueCities.map((row) => <option key={row.city} value={row.city}>{row.city}</option>)}
-            </select>
-            <input className="inline-input" placeholder="Ward hub name" value={hubForm.name} onChange={(e) => setHubForm({ ...hubForm, name: e.target.value })} />
-            <button className="btn-sm-green" type="submit">Add ward hub</button>
-          </form>
-          <div className="table-wrap">
-            <table>
-              <thead><tr><th>Hub</th><th>Level</th><th>District</th><th style={{ width: 70 }}></th></tr></thead>
-              <tbody>
-                {wardHubPage.pageRows.map((hub) => (
-                  <tr key={`ward-hub-${hub.id}`}>
-                    <td><strong>{hub.name}</strong></td>
-                    <td>Ward</td>
-                    <td>{hub.city}</td>
-                    <td><button className="btn-del" onClick={() => delItem(`/api/admin/ward-hubs/${hub.id}`)}><Trash2 size={14} /></button></td>
-                  </tr>
-                ))}
-                {wardHubs.length === 0 && <tr><td colSpan="4">No ward hub yet. Add one for the district.</td></tr>}
-              </tbody>
-            </table>
-          </div>
-          <ListPager state={wardHubPage} />
-          <div className="table-wrap" style={{ marginTop: 16 }}>
-            <table>
-              <thead><tr><th>Hub</th><th>Level</th><th>District</th></tr></thead>
-              <tbody>
-                {FINAL_HUBS.map((name) => (
-                  <tr key={name}>
-                    <td><strong>{name}</strong></td>
-                    <td>Final</td>
-                    <td>Company hub</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
-
       {section === 'releases' && (
         <div className="card">
-          <h3>Mobile App Releases &amp; APK Distribution</h3>
-          <div style={{ background: '#ecfdf5', border: '1px solid #16a34a', borderRadius: 12, padding: 16, marginBottom: 18, display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
+          <h3>Phone app files</h3>
+          <div style={{ background: '#f7f8f2', border: '1px solid #6e7330', borderRadius: 0, padding: 16, marginBottom: 18, display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
             <div>
-              <div style={{ fontSize: 12, fontWeight: 700, color: '#065f46' }}>LATEST AVAILABLE MOBILE APP</div>
-              <div style={{ fontSize: 18, fontWeight: 800, color: '#14452b', marginTop: 2 }}>
-                {latestRelease ? `AgroSphere v${latestRelease.version} (.apk)` : 'AgroSphere PWA (v1.0.0)'}
+              <div style={{ fontSize: 12, fontWeight: 700, color: '#3e4216' }}>LATEST PHONE APP</div>
+              <div style={{ fontSize: 18, fontWeight: 800, color: '#14110e', marginTop: 2 }}>
+                {latestRelease ? `Field app v${latestRelease.version}` : 'Phone page (v1.0.0)'}
               </div>
               <div style={{ fontSize: 12, color: '#4b5563', marginTop: 2 }}>
                 {latestRelease ? `${latestRelease.release_notes || 'Latest build'} • ${latestRelease.file_size_mb} MB` : 'No .apk uploaded yet — clicking Download opens the instant Phone PWA Installer (/app/).'}
@@ -627,7 +665,7 @@ export default function HQSetupConsole({
                 {releasePage.pageRows.map((r) => (
                   <tr key={r.id}>
                     <td><span className="code-pill">v{r.version}</span></td><td>{r.file_name}</td><td>{r.file_size_mb} MB</td><td style={{ fontSize: 13 }}>{r.release_notes || '-'}</td>
-                    <td><a href={`${API_URL}${r.file_url}`} download style={{ color: '#1565c0', fontWeight: 600, fontSize: 13 }}>Download</a></td>
+                    <td><a href={`${API_URL}${r.file_url}`} download style={{ color: '#6e7330', fontWeight: 600, fontSize: 13 }}>Download</a></td>
                     <td><button className="btn-del" onClick={() => delItem(`/api/admin/app-releases/${r.id}`)}><Trash2 size={14} /></button></td>
                   </tr>
                 ))}

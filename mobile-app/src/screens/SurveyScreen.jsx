@@ -1,11 +1,12 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { db } from '../db';
 import { makeUuid } from '../utils';
 import FarmerCodeField from '../components/FarmerCodeField';
+import MobilePager, { pageOf } from '../components/MobilePager';
 
 const QUESTIONS_PER_PAGE = 5;
 
-export default function SurveyScreen({ agent, farmers, surveyTemplates, onSaved }) {
+export default function SurveyScreen({ agent, farmers, surveyTemplates = [], onSaved, openHistory = false }) {
   const parseQuestions = (raw) => {
     try {
       const arr = typeof raw === 'string' ? JSON.parse(raw) : raw || [];
@@ -23,6 +24,19 @@ export default function SurveyScreen({ agent, farmers, surveyTemplates, onSaved 
   const [page, setPage] = useState(0);
   const [saving, setSaving] = useState(false);
   const [savedSurvey, setSavedSurvey] = useState(null);
+  const [viewMode, setViewMode] = useState(openHistory ? 'history' : 'form');
+  const [historyList, setHistoryList] = useState([]);
+  const [histPage, setHistPage] = useState(1);
+
+  const loadHistory = async () => {
+    const rows = await db.surveys.where('city').equals(agent.city).toArray();
+    rows.sort((a, b) => Number(b.id || 0) - Number(a.id || 0));
+    setHistoryList(rows);
+  };
+
+  useEffect(() => {
+    loadHistory();
+  }, [agent.city, viewMode]);
 
   const activeTemplate = surveyTemplates.find((t) => t.title === selectedTitle);
   const questions = activeTemplate ? parseQuestions(activeTemplate.questions) : [];
@@ -75,15 +89,39 @@ export default function SurveyScreen({ agent, farmers, surveyTemplates, onSaved 
       setPestPressure('None');
       setPage(0);
       await onSaved(`Survey "${selectedTitle}" saved!`);
+      await loadHistory();
     } finally {
       setSaving(false);
     }
   };
 
+  if (viewMode === 'history') {
+    const pageRows = pageOf(historyList, histPage);
+    return (
+      <div>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 12 }}>
+          <h2 className="page-title" style={{ margin: 0 }}>Survey records</h2>
+          <button type="button" className="btn-primary" style={{ width: 'auto', margin: 0, padding: '8px 12px' }} onClick={() => setViewMode('form')}>
+            + New survey
+          </button>
+        </div>
+        {historyList.length === 0 && <p>No surveys saved here yet.</p>}
+        {pageRows.map((row) => (
+          <div key={row.client_uuid} style={{ background: '#fff', border: '2px solid #14110e', padding: '10px 12px', marginBottom: 8 }}>
+            <strong>{row.survey_title}</strong>
+            <div style={{ fontSize: 13 }}>{row.farmer_code} · {row.pest_pressure || 'Pest not noted'}</div>
+            <div style={{ fontSize: 13, color: '#3e4216' }}>{row.syncStatus === 'synced' ? 'Sent to the office' : 'Waiting to sync'}</div>
+          </div>
+        ))}
+        <MobilePager page={histPage} total={historyList.length} onChange={setHistPage} />
+      </div>
+    );
+  }
+
   if (savedSurvey) {
     return (
       <div>
-        <h2 className="page-title">HQ Field Survey</h2>
+        <h2 className="page-title">Survey</h2>
         <div className="success-card">
           <h3>✅ Survey Completed!</h3>
           <p style={{ color: '#374151', fontSize: 15, marginBottom: 8 }}>
@@ -107,13 +145,13 @@ export default function SurveyScreen({ agent, farmers, surveyTemplates, onSaved 
 
   return (
     <div>
-      <h2 className="page-title">HQ Field Survey</h2>
+      <h2 className="page-title">Survey</h2>
 
       {safePage === 0 && (
         <>
           <FarmerCodeField farmers={farmers} city={agent.city} value={farmerCode} onChange={setFarmerCode} />
           <div className="form-group">
-            <label>Select Survey (Set by HQ)</label>
+            <label>Survey</label>
             <select
               className="form-select"
               value={selectedTitle}
@@ -123,7 +161,7 @@ export default function SurveyScreen({ agent, farmers, surveyTemplates, onSaved 
                 setPage(0);
               }}
             >
-              <option value="">-- Select HQ Survey --</option>
+              <option value="">Choose a survey</option>
               {surveyTemplates.map((st) => (
                 <option key={st.id} value={st.title}>{st.title}</option>
               ))}
@@ -134,22 +172,22 @@ export default function SurveyScreen({ agent, farmers, surveyTemplates, onSaved 
 
       {questions.length === 0 ? (
         <p style={{ fontSize: 13, color: '#6b7280', marginBottom: 12 }}>
-          No questions found. Create or upload a survey in HQ Setup Console.
+          No questions yet. Add a survey under Surveys in the office menu.
         </p>
       ) : (
         <>
           {totalPages > 1 && (
             <div
               style={{
-                background: '#eef7f1',
-                border: '1px solid #a7f3d0',
-                borderRadius: 12,
+                background: '#f7f8f2',
+                border: '1px solid #b06820',
+                borderRadius: 0,
                 padding: '10px 12px',
                 marginBottom: 16,
               }}
             >
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
-                <span style={{ fontSize: 12, fontWeight: 700, color: '#14452b' }}>
+                <span style={{ fontSize: 12, fontWeight: 700, color: '#14110e' }}>
                   Page {safePage + 1} of {totalPages} • {answeredCount}/{questions.length} answered
                 </span>
                 <select
@@ -159,10 +197,10 @@ export default function SurveyScreen({ agent, farmers, surveyTemplates, onSaved 
                     fontSize: 12,
                     padding: '3px 6px',
                     borderRadius: 6,
-                    border: '1px solid #a7f3d0',
+                    border: '1px solid #b06820',
                     background: 'white',
                     fontWeight: 600,
-                    color: '#14452b',
+                    color: '#14110e',
                   }}
                 >
                   {Array.from({ length: totalPages }).map((_, i) => (
@@ -172,8 +210,8 @@ export default function SurveyScreen({ agent, farmers, surveyTemplates, onSaved 
                   ))}
                 </select>
               </div>
-              <div style={{ height: 7, background: '#d1fae5', borderRadius: 999, overflow: 'hidden' }}>
-                <div style={{ width: `${progressPct}%`, height: '100%', background: '#245c3c', transition: 'width 0.25s' }} />
+              <div style={{ height: 7, background: '#e8ead4', borderRadius: 0, overflow: 'hidden' }}>
+                <div style={{ width: `${progressPct}%`, height: '100%', background: '#6e7330', transition: 'width 0.25s' }} />
               </div>
             </div>
           )}
@@ -243,7 +281,7 @@ export default function SurveyScreen({ agent, farmers, surveyTemplates, onSaved 
             style={{
               flex: 1,
               padding: 14,
-              borderRadius: 12,
+              borderRadius: 0,
               border: '1px solid #d1d5db',
               background: '#ffffff',
               color: '#374151',

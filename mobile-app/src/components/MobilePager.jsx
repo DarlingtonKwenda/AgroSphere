@@ -21,7 +21,7 @@ export default function MobilePager({ page, total, pageSize = MOBILE_PAGE_SIZE, 
         marginTop: 14,
         padding: '10px 12px',
         background: 'white',
-        borderRadius: 10,
+        borderRadius: 0,
         border: '1px solid #e5e7eb',
         fontSize: 13,
       }}

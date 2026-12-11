@@ -44,7 +44,7 @@ export default function AdminUsers({ actor, cities }) {
   };
 
   useEffect(() => {
-    load().catch(() => setError('Cannot reach the AgroSphere server.'));
+    load().catch(() => setError('Cannot reach the office computer.'));
   }, [actor.id]);
 
   const showNotice = (text) => {
@@ -115,7 +115,7 @@ export default function AdminUsers({ actor, cities }) {
           Home district decides who can create accounts and reset passwords.
           After sign-in, any admin can switch the district they are working in. That choice is saved with their name on each action.
         </p>
-        {notice && <div className="admin-login-error" style={{ background: '#d1fae5', color: '#065f46' }}>{notice}</div>}
+        {notice && <div className="admin-login-error" style={{ background: '#e8ead4', color: '#3e4216' }}>{notice}</div>}
         {error && <div className="admin-login-error">{error}</div>}
         <form className="inline-form" onSubmit={createUser} style={{ alignItems: 'end' }}>
           <input className="inline-input" placeholder="Full name" value={form.fullName} onChange={(e) => setForm({ ...form, fullName: e.target.value })} />
@@ -143,7 +143,7 @@ export default function AdminUsers({ actor, cities }) {
       </div>
 
       <div className="card">
-        <h3>People</h3>
+        <h3>Staff</h3>
         <div className="table-wrap">
           <table>
             <thead>

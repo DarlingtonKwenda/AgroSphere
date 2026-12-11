@@ -1,5 +1,4 @@
 import { useEffect, useState } from 'react';
-import { History } from 'lucide-react';
 import { db } from '../db';
 import { API_URL } from '../sync';
 import { makeUuid } from '../utils';
@@ -24,8 +23,8 @@ function farmerName(farmers, code) {
   return `${farmer.first_name || ''} ${farmer.surname || ''}`.trim() || code;
 }
 
-export default function FieldActivitiesScreen({ agent, farmers, products = [], onSaved }) {
-  const [viewMode, setViewMode] = useState('form');
+export default function FieldActivitiesScreen({ agent, farmers, products = [], onSaved, openHistory = false }) {
+  const [viewMode, setViewMode] = useState(openHistory ? 'history' : 'form');
   const [historyList, setHistoryList] = useState([]);
   const [histPage, setHistPage] = useState(1);
   const [farmerCode, setFarmerCode] = useState('');
@@ -96,21 +95,21 @@ export default function FieldActivitiesScreen({ agent, farmers, products = [], o
     return (
       <div>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
-          <h2 className="page-title" style={{ marginBottom: 0 }}>Field Activities ({historyList.length})</h2>
+          <h2 className="page-title" style={{ marginBottom: 0 }}>Field work history ({historyList.length})</h2>
           <button
             type="button"
             onClick={() => setViewMode('form')}
-            style={{ border: '1px solid #245c3c', background: '#ecfdf5', color: '#14452b', padding: '7px 12px', borderRadius: 999, fontSize: 12, fontWeight: 700, cursor: 'pointer' }}
+            style={{ border: '1px solid #6e7330', background: '#f7f8f2', color: '#14110e', padding: '7px 12px', borderRadius: 0, fontSize: 12, fontWeight: 700, cursor: 'pointer' }}
           >
             + Record activity
           </button>
         </div>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
           {pageRows.map((row, idx) => (
-            <div key={row.client_uuid || row.id || idx} style={{ background: 'white', borderRadius: 12, padding: 14, border: '1px solid #e5e7eb' }}>
+            <div key={row.client_uuid || row.id || idx} style={{ background: 'white', borderRadius: 0, padding: 14, border: '1px solid #e5e7eb' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                 <strong style={{ fontSize: 15 }}>{row.activity_name}</strong>
-                <span style={{ fontSize: 11, fontWeight: 700, padding: '3px 8px', borderRadius: 999, background: row.syncStatus === 'pending' ? '#fef3c7' : '#d1fae5', color: row.syncStatus === 'pending' ? '#92400e' : '#065f46' }}>
+                <span style={{ fontSize: 11, fontWeight: 700, padding: '3px 8px', borderRadius: 0, background: row.syncStatus === 'pending' ? '#fef3c7' : '#e8ead4', color: row.syncStatus === 'pending' ? '#92400e' : '#3e4216' }}>
                   {row.syncStatus === 'pending' ? 'Pending' : 'Synced'}
                 </span>
               </div>
@@ -134,7 +133,7 @@ export default function FieldActivitiesScreen({ agent, farmers, products = [], o
   if (savedCard) {
     return (
       <div>
-        <h2 className="page-title">Field activity</h2>
+        <h2 className="page-title">Field work</h2>
         <div className="success-card">
           <h3>Activity recorded</h3>
           <p style={{ color: '#374151', fontSize: 15 }}>
@@ -150,16 +149,7 @@ export default function FieldActivitiesScreen({ agent, farmers, products = [], o
 
   return (
     <form onSubmit={handleSave}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
-        <h2 className="page-title" style={{ marginBottom: 0 }}>Field activity</h2>
-        <button
-          type="button"
-          onClick={() => { loadHistory(); setHistPage(1); setViewMode('history'); }}
-          style={{ display: 'inline-flex', alignItems: 'center', gap: 5, border: '1px solid #1d63b8', background: '#eff6ff', color: '#1d63b8', padding: '7px 12px', borderRadius: 999, fontSize: 12, fontWeight: 700, cursor: 'pointer' }}
-        >
-          <History size={14} /> History ({historyList.length})
-        </button>
-      </div>
+      <h2 className="page-title">Field work</h2>
       <p style={{ fontSize: 13, color: '#4b5563', marginTop: -6, marginBottom: 12 }}>
         Record the work done with a farmer on their field. It stays on the phone until it syncs to HQ.
       </p>

@@ -87,7 +87,7 @@ export default function FarmShapeModal({ mapping, onClose }) {
       .join(' ');
 
     return (
-      <svg width="180" height="140" viewBox="0 0 180 140" style={{ background: '#14261c', borderRadius: 10 }}>
+      <svg width="180" height="140" viewBox="0 0 180 140" style={{ background: '#14261c', borderRadius: 0 }}>
         <polygon points={ptsStr} fill="rgba(74, 222, 128, 0.35)" stroke="#4ade80" strokeWidth="2.5" />
       </svg>
     );
@@ -155,9 +155,9 @@ export default function FarmShapeModal({ mapping, onClose }) {
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 190px', gap: 14, alignItems: 'start' }}>
           <div
             ref={mapRef}
-            style={{ width: '100%', height: 420, borderRadius: 12, border: '1px solid #e5e7eb' }}
+            style={{ width: '100%', height: 420, borderRadius: 0, border: '1px solid #e5e7eb' }}
           />
-          <div style={{ background: '#f9fafb', borderRadius: 12, padding: 10, border: '1px solid #e5e7eb' }}>
+          <div style={{ background: '#f9fafb', borderRadius: 0, padding: 10, border: '1px solid #e5e7eb' }}>
             <p style={{ fontSize: 12, fontWeight: 700, color: '#374151', marginBottom: 8 }}>SHAPE BLUEPRINT</p>
             {renderBlueprint()}
             <div style={{ marginTop: 10, fontSize: 12, color: '#4b5563' }}>

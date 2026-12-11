@@ -94,6 +94,81 @@ const SCHEMAS = {
   },
 };
 
+const SOURCES = {
+  appsheet: {
+    label: 'AppSheet Excel',
+    blurb: 'Export the AppSheet table to Excel or CSV. Column titles in the first row are matched. A _RowNumber column is ignored.',
+    rows: [
+      ['Grower code, Farmer ID, Key', 'Farmer code'],
+      ['First name, Last name, Phone, National ID, Gender', 'Farmer record'],
+      ['Province, District, Ward', 'Place, and a new ward if it is not listed yet'],
+      ['Crop, Quantity, Amount, Date', 'Buying, or inputs when that is selected'],
+    ],
+  },
+  sap: {
+    label: 'SAP Excel',
+    blurb: 'Download the SAP list as a spreadsheet. Title rows above the columns are skipped. Name 1 is the farmer name. Material description is the crop.',
+    rows: [
+      ['Vendor, Vendor number, LIFNR', 'Farmer code'],
+      ['Name 1, Name 2, Telephone 1', 'Farmer name and phone'],
+      ['City, Region', 'District and province'],
+      ['Material description, Quantity, Net value, Document date', 'Crop buying'],
+    ],
+  },
+};
+
+const SOURCE_GUESSES = {
+  appsheet: {
+    farmer_code: ['grower code', 'grower id', 'farmer id', 'farmer key', 'unique id'],
+    first_name: ['given name', 'farmer name'],
+    surname: ['last name', 'family name'],
+    gender: ['sex'],
+    national_id: ['id number', 'national id number', 'nrc', 'identity number'],
+    cell_number: ['phone number', 'mobile number', 'contact number', 'phone'],
+    city: ['district name'],
+    ward: ['ward name', 'ward number'],
+    produce_name: ['commodity', 'crop name'],
+    quantity: ['weight (kg)', 'weight kg', 'kgs', 'qty kg'],
+    value: ['amount', 'total amount', 'payment'],
+    hectares: ['farm size', 'area (ha)', 'hectare'],
+    purchased_at: ['timestamp', 'created'],
+    weight_kg: ['weight (kg)', 'kgs'],
+    total_payment: ['amount', 'payment'],
+    topic: ['training topic', 'course name'],
+    input_name: ['input', 'item name'],
+  },
+  sap: {
+    farmer_code: ['vendor number', 'vendor', 'lifnr', 'customer', 'kunnr'],
+    first_name: ['name 1', 'name1', 'vendor name'],
+    surname: ['name 2', 'name2'],
+    cell_number: ['telephone 1', 'telephone', 'telf1'],
+    national_id: ['tax number', 'stcd1'],
+    city: ['ort01'],
+    province: ['region', 'regio'],
+    produce_name: ['material description', 'maktx', 'short text', 'material', 'matnr'],
+    quantity: ['order quantity', 'menge'],
+    weight_kg: ['order quantity', 'menge'],
+    value: ['net value', 'netwr', 'amount in local currency'],
+    total_payment: ['net value', 'netwr', 'amount in local currency'],
+    price_per_kg: ['net price', 'netpr'],
+    purchased_at: ['document date', 'posting date', 'budat', 'bedat'],
+    unit: ['base unit of measure', 'base unit', 'meins'],
+  },
+};
+
+function fieldsFor(type, source) {
+  const extras = SOURCE_GUESSES[source] || {};
+  return SCHEMAS[type].fields.map((field) => ({
+    ...field,
+    guesses: [...new Set([...(extras[field.key] || []), ...field.guesses])],
+  }));
+}
+
+function isIgnoredColumn(name) {
+  const clean = String(name || '').toLowerCase().trim();
+  return clean === '_rownumber' || clean === 'row number' || clean === '_row number';
+}
+
 export default function ExcelImportPage({ onImported, products = [], inputCatalog = [] }) {
   const cropNames = products
     .filter((product) => product.active === undefined || Number(product.active) !== 0)
@@ -101,6 +176,7 @@ export default function ExcelImportPage({ onImported, products = [], inputCatalo
     .filter(Boolean);
   const inputNames = inputCatalog.map((item) => item.name).filter(Boolean);
 
+  const [source, setSource] = useState('appsheet');
   const [importType, setImportType] = useState('consolidated');
   const [quantityTarget, setQuantityTarget] = useState('buying'); // 'buying' | 'inputs'
   const [defaultCrop, setDefaultCrop] = useState('');
@@ -125,14 +201,16 @@ export default function ExcelImportPage({ onImported, products = [], inputCatalo
     if (defaultCrop && !choices.includes(defaultCrop)) setDefaultCrop('');
   }, [choiceKey, defaultCrop]);
 
-  const autoGuessMapping = (cols, fields) => {
+  const autoGuessMapping = (cols, typeName, sourceName) => {
+    const fields = fieldsFor(typeName, sourceName);
+    const usable = cols.filter((col) => !isIgnoredColumn(col));
     const map = {};
     for (const f of fields) {
-      const exact = cols.find((c) => {
+      const exact = usable.find((c) => {
         const clean = c.toLowerCase().trim();
         return clean === f.key || f.guesses.includes(clean);
       });
-      const partial = exact || cols.find((c) => {
+      const partial = exact || usable.find((c) => {
         const clean = c.toLowerCase().trim();
         return f.guesses.some((g) => clean.includes(g));
       });
@@ -142,23 +220,27 @@ export default function ExcelImportPage({ onImported, products = [], inputCatalo
   };
 
   // Smart parser: auto-detects where real column headers are (skips Row 1 merged title!)
-  const parseSheetData = (wb, sheetName, typeOverride = importType, forcedHeaderRow = null) => {
+  const parseSheetData = (wb, sheetName, typeOverride = importType, forcedHeaderRow = null, sourceOverride = source) => {
     const ws = wb.Sheets[sheetName];
     const aoa = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '', raw: false });
     if (aoa.length === 0) return;
 
     let detectedIdx = forcedHeaderRow;
     if (detectedIdx === null) {
-      detectedIdx = aoa.findIndex((row) => {
-        const joined = row.map((c) => String(c).toLowerCase().trim()).join('|');
-        return (
-          joined.includes('g/n') ||
-          joined.includes('farmer_code') ||
-          (joined.includes('province') && joined.includes('district')) ||
-          (joined.includes('name') && joined.includes('surname'))
-        );
+      const hints = ['g/n', 'farmer_code', 'farmer code', 'grower', 'farmer id', 'vendor', 'lifnr', 'name 1', 'material', '_rownumber', 'national id', 'surname'];
+      let bestIdx = 0;
+      let bestScore = -1;
+      aoa.slice(0, 20).forEach((row, idx) => {
+        const cells = row.map((cell) => String(cell).toLowerCase().trim()).filter(Boolean);
+        if (cells.length < 3) return;
+        const joined = cells.join('|');
+        const score = hints.reduce((sum, hint) => sum + (joined.includes(hint) ? 1 : 0), 0) + (cells.length >= 4 ? 1 : 0);
+        if (score > bestScore) {
+          bestScore = score;
+          bestIdx = idx;
+        }
       });
-      if (detectedIdx < 0) detectedIdx = 0;
+      detectedIdx = bestScore >= 2 ? bestIdx : 0;
     }
 
     setHeaderRowIdx(detectedIdx);
@@ -182,7 +264,7 @@ export default function ExcelImportPage({ onImported, products = [], inputCatalo
 
     setExcelColumns(headerCells);
     setRawRows(dataRows);
-    setMapping(autoGuessMapping(headerCells, SCHEMAS[typeOverride].fields));
+    setMapping(autoGuessMapping(headerCells, typeOverride, sourceOverride));
   };
 
   const handleFile = (e) => {
@@ -199,7 +281,7 @@ export default function ExcelImportPage({ onImported, products = [], inputCatalo
       setSheetNames(wb.SheetNames);
       const first = wb.SheetNames[0];
       setSelectedSheet(first);
-      parseSheetData(wb, first, importType, null);
+      parseSheetData(wb, first, importType, null, source);
     };
     reader.readAsArrayBuffer(file);
     e.target.value = '';
@@ -257,26 +339,78 @@ export default function ExcelImportPage({ onImported, products = [], inputCatalo
 
   return (
     <div className="card">
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10, marginBottom: 14 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 10, marginBottom: 8 }}>
         <div>
-          <h3 style={{ marginBottom: 4 }}>📥 Bulk Import Historical Excel Data</h3>
-          <p style={{ fontSize: 13, color: '#6b7280' }}>
-            Supports multi-sheet <code>.xlsx</code>, <code>.xls</code>, and <code>.csv</code> files — automatically detects headers and cleans <code>$</code> &amp; commas.
+          <h3 style={{ marginBottom: 6 }}>Move data in from AppSheet or SAP Excel</h3>
+          <p className="migrate-lead">
+            AgroSphere does not sign in to AppSheet or SAP. It reads the Excel file those systems export, matches the columns, and writes the rows into the office database in one save.
           </p>
         </div>
-        <button type="button" className="btn-sm-green" style={{ background: '#1d63b8' }} onClick={downloadTemplate}>
+        <button type="button" className="btn-sm-green" style={{ background: '#6e7330' }} onClick={downloadTemplate}>
           <FileSpreadsheet size={14} style={{ marginRight: 6, verticalAlign: 'middle' }} />
           Download Sample Template
         </button>
       </div>
 
+      <div className="migrate-steps">
+        <div className="migrate-step">
+          <strong>1. File</strong>
+          <p>Accepts .xlsx, .xls, and .csv, including workbooks with more than one sheet.</p>
+        </div>
+        <div className="migrate-step">
+          <strong>2. Find the columns</strong>
+          <p>Title rows and SAP report headers are skipped. The header row can be set by hand if the file is unusual.</p>
+        </div>
+        <div className="migrate-step">
+          <strong>3. Match</strong>
+          <p>AppSheet titles and SAP titles are lined up with farmer, place, crop, and money fields. Any match can be changed before saving.</p>
+        </div>
+        <div className="migrate-step">
+          <strong>4. Check</strong>
+          <p>Total rows are dropped. Dollar signs and commas are removed from numbers. A crop or input is saved only when that name is already on the office list.</p>
+        </div>
+        <div className="migrate-step">
+          <strong>5. Save</strong>
+          <p>Farmers, wards, buying, inputs, and training go in together. The same farmer code updates the existing person instead of adding a second one.</p>
+        </div>
+      </div>
+
+      <div className="source-switch" role="group" aria-label="File source">
+        {Object.entries(SOURCES).map(([id, item]) => (
+          <button
+            key={id}
+            type="button"
+            className={source === id ? 'active' : ''}
+            onClick={() => {
+              setSource(id);
+              if (workbook && selectedSheet) parseSheetData(workbook, selectedSheet, importType, null, id);
+            }}
+          >
+            {item.label}
+          </button>
+        ))}
+      </div>
+      <p className="migrate-lead" style={{ marginBottom: 12 }}>{SOURCES[source].blurb}</p>
+      <div className="table-wrap" style={{ marginBottom: 16 }}>
+        <table>
+          <thead>
+            <tr><th>Columns in the {SOURCES[source].label}</th><th>What AgroSphere writes</th></tr>
+          </thead>
+          <tbody>
+            {SOURCES[source].rows.map(([from, to]) => (
+              <tr key={from}><td>{from}</td><td>{to}</td></tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
       {resultMsg && (
         <div style={{
-          background: resultMsg.startsWith('Nothing') ? '#fef3c7' : '#d1fae5',
-          border: `1px solid ${resultMsg.startsWith('Nothing') ? '#d97706' : '#16a34a'}`,
-          color: resultMsg.startsWith('Nothing') ? '#92400e' : '#065f46',
+          background: resultMsg.startsWith('Nothing') ? '#fef3c7' : '#e8ead4',
+          border: `1px solid ${resultMsg.startsWith('Nothing') ? '#d97706' : '#6e7330'}`,
+          color: resultMsg.startsWith('Nothing') ? '#92400e' : '#3e4216',
           padding: 12,
-          borderRadius: 10,
+          borderRadius: 0,
           marginBottom: 14,
           fontWeight: 700,
         }}
@@ -298,7 +432,7 @@ export default function ExcelImportPage({ onImported, products = [], inputCatalo
               setImportType(nextType);
               setResultMsg('');
               if (workbook && selectedSheet) {
-                parseSheetData(workbook, selectedSheet, nextType, null);
+                parseSheetData(workbook, selectedSheet, nextType, null, source);
               }
             }}
           >
@@ -354,22 +488,22 @@ export default function ExcelImportPage({ onImported, products = [], inputCatalo
       )}
 
       {sheetNames.length > 0 && (
-        <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'center', marginBottom: 14, background: '#ecfdf5', padding: 10, borderRadius: 10 }}>
+        <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'center', marginBottom: 14, background: '#f7f8f2', padding: 10, borderRadius: 0 }}>
           <div>
-            <strong style={{ fontSize: 12, color: '#14452b', marginRight: 6 }}>Sheet Tab:</strong>
+            <strong style={{ fontSize: 12, color: '#14110e', marginRight: 6 }}>Sheet Tab:</strong>
             <select
               className="city-select"
               value={selectedSheet}
               onChange={(e) => {
                 setSelectedSheet(e.target.value);
-                parseSheetData(workbook, e.target.value, importType, null);
+                parseSheetData(workbook, e.target.value, importType, null, source);
               }}
             >
               {sheetNames.map((s) => <option key={s} value={s}>{s}</option>)}
             </select>
           </div>
           <div>
-            <strong style={{ fontSize: 12, color: '#14452b', marginRight: 6 }}>Header Row #:</strong>
+            <strong style={{ fontSize: 12, color: '#14110e', marginRight: 6 }}>Header Row #:</strong>
             <input
               type="number"
               min="1"
@@ -377,10 +511,10 @@ export default function ExcelImportPage({ onImported, products = [], inputCatalo
               className="inline-input"
               style={{ width: 70, padding: '5px 8px' }}
               value={headerRowIdx + 1}
-              onChange={(e) => parseSheetData(workbook, selectedSheet, importType, Math.max(0, Number(e.target.value) - 1))}
+              onChange={(e) => parseSheetData(workbook, selectedSheet, importType, Math.max(0, Number(e.target.value) - 1), source)}
             />
           </div>
-          <span style={{ fontSize: 12, color: '#065f46', fontWeight: 600 }}>
+          <span style={{ fontSize: 12, color: '#3e4216', fontWeight: 600 }}>
             Detected {rawRows.length} data rows in "{selectedSheet}"
           </span>
         </div>
@@ -388,7 +522,7 @@ export default function ExcelImportPage({ onImported, products = [], inputCatalo
 
       {rawRows.length > 0 && (
         <div>
-          <div style={{ background: '#f9fafb', border: '1px solid #e5e7eb', borderRadius: 12, padding: 14, marginBottom: 16 }}>
+          <div style={{ background: '#f9fafb', border: '1px solid #e5e7eb', borderRadius: 0, padding: 14, marginBottom: 16 }}>
             <h4 style={{ fontSize: 14, marginBottom: 10 }}>
               3. Column Mapping ({fileName})
             </h4>

@@ -3,36 +3,45 @@ import {
   ShoppingCart,
   Map,
   GraduationCap,
-  Truck,
   Sprout,
   ClipboardList,
+  FileSignature,
+  ListChecks,
 } from 'lucide-react';
 
-export default function HomeGrid({ onSelect, finalHub = false }) {
+export default function HomeGrid({ onSelect, onHistory, finalHub = false }) {
   const modules = [
-    { key: 'registration', title: 'Registration', sub: 'Onboard farmers', bg: '#e8f5e9', color: '#2e7d32', icon: UserPlus },
-    { key: 'inputs', title: 'Input Supply', sub: 'Seeds & fertilizers', bg: '#ecfdf5', color: '#047857', icon: Sprout },
-    { key: 'buying', title: 'Buying', sub: finalHub ? 'Buy at this hub' : 'Batch bag weighing', bg: '#fff3e0', color: '#8d4b00', icon: ShoppingCart },
-    { key: 'mapping', title: 'Farm Mapping', sub: 'GPS capture', bg: '#e3f2fd', color: '#1565c0', icon: Map },
-    { key: 'training', title: 'Training', sub: 'Lessons & videos', bg: '#ede7f6', color: '#5e35b1', icon: GraduationCap },
-    { key: 'activities', title: 'Field Activities', sub: 'Work on farmer fields', bg: '#fef3c7', color: '#b45309', icon: ClipboardList },
-    { key: 'aggregation', title: 'Aggregation', sub: finalHub ? 'Offload, clean, process and dispatch' : 'Load and offload', bg: '#e0f2f1', color: '#00695c', icon: Truck },
-  ].filter((item) => !finalHub || item.key === 'buying' || item.key === 'aggregation');
+    { key: 'registration', title: 'Register', sub: 'Add a farmer', records: 'Farmer list', bg: '#e8ead4', color: '#3e4216', icon: UserPlus },
+    { key: 'inputs', title: 'Inputs', sub: 'Seed and fertilizer given', records: 'Input records', bg: '#6e7330', color: '#f5f6f0', icon: Sprout },
+    { key: 'buying', title: 'Buying', sub: finalHub ? 'Buy crop at this point' : 'Weigh bags and record payment', records: 'Buying records', bg: '#ffffff', color: '#14110e', icon: ShoppingCart },
+    { key: 'mapping', title: 'Farm map', sub: 'Mark the farm boundary', records: 'Map records', bg: '#6e7330', color: '#fffaf0', icon: Map },
+    { key: 'training', title: 'Training', sub: 'Lessons and attendance', records: 'Training records', bg: '#f8ecd4', color: '#8a4e12', icon: GraduationCap },
+    { key: 'activities', title: 'Field work', sub: 'Work done on a farm', records: 'Field work records', bg: '#6e7330', color: '#fffaf0', icon: ClipboardList },
+    { key: 'contracts', title: 'Contract', sub: 'Farmer signs the contract', records: 'Signed contracts', bg: '#f8ecd4', color: '#8a4e12', icon: FileSignature },
+    { key: 'surveys', title: 'Survey', sub: 'Questions for a farmer', records: 'Survey records', bg: '#e8ead4', color: '#3e4216', icon: ListChecks },
+  ].filter((item) => !finalHub || item.key === 'buying');
 
   return (
     <>
-      <div className="section-label">FIELD MODULES</div>
+      <div className="section-label">What do you want to do?</div>
       <div className="module-grid">
         {modules.map((m) => {
           const Icon = m.icon;
           return (
-            <button key={m.key} className="module-card" onClick={() => onSelect(m.key)}>
-              <div className="module-icon-box" style={{ background: m.bg, color: m.color }}>
-                <Icon size={22} />
-              </div>
-              <h3>{m.title}</h3>
-              <p>{m.sub}</p>
-            </button>
+            <div key={m.key} className="module-block">
+              <button type="button" className="module-card" onClick={() => onSelect(m.key)}>
+                <div className="module-icon-box" style={{ background: m.bg, color: m.color }}>
+                  <Icon size={18} strokeWidth={2} />
+                </div>
+                <div>
+                  <h3>{m.title}</h3>
+                  <p>{m.sub}</p>
+                </div>
+              </button>
+              <button type="button" className="module-file" onClick={() => onHistory(m.key)}>
+                {m.records}
+              </button>
+            </div>
           );
         })}
       </div>

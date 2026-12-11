@@ -4,7 +4,6 @@ import {
   ShoppingCart,
   Map,
   GraduationCap,
-  Truck,
   Home,
   Cloud,
   CloudOff,
@@ -14,6 +13,8 @@ import {
   LogOut,
   Sprout,
   ClipboardList,
+  FileSignature,
+  ListChecks,
 } from 'lucide-react';
 import { db } from './db';
 import { getPendingCount, syncPendingData, API_URL } from './sync';
@@ -26,7 +27,8 @@ import BuyingScreen from './screens/BuyingScreen';
 import MappingScreen from './screens/MappingScreen';
 import TrainingScreen from './screens/TrainingScreen';
 import FieldActivitiesScreen from './screens/FieldActivitiesScreen';
-import AggregationScreen from './screens/AggregationScreen';
+import ContractScreen from './screens/ContractScreen';
+import SurveyScreen from './screens/SurveyScreen';
 import { isFinalHubName } from './aggregation';
 import { placeSnapshot, saveDirectory } from './offlineLogin';
 
@@ -37,6 +39,7 @@ export default function App() {
   const [session, setSession] = useState(null);
   const [loadingSession, setLoadingSession] = useState(true);
   const [screen, setScreen] = useState('home');
+  const [entryMode, setEntryMode] = useState('form');
   const [menuOpen, setMenuOpen] = useState(false);
   const [simulatedOffline, setSimulatedOffline] = useState(false);
   const [networkOnline, setNetworkOnline] = useState(navigator.onLine);
@@ -49,6 +52,10 @@ export default function App() {
   const [softwareReady, setSoftwareReady] = useState(false);
 
   const isOnline = networkOnline && !simulatedOffline;
+
+  useEffect(() => {
+    if (screen === 'aggregation') setScreen('home');
+  }, [screen]);
 
   const showToast = (msg) => {
     setToast(msg);
@@ -110,6 +117,8 @@ export default function App() {
             processingCenters: cfg.processingCenters || [],
             inputCatalog: cfg.inputCatalog || [],
             trainings: cfg.trainings || [],
+            surveyTemplates: cfg.surveyTemplates || [],
+            certifications: cfg.certifications || [],
             remoteFarmers: cfg.farmers || [],
             remoteBags: cfg.bags || [],
             remotePurchases: cfg.purchases || [],
@@ -119,7 +128,6 @@ export default function App() {
             remoteExtractions: cfg.extractions || [],
             remoteDispatches: cfg.dispatches || [],
             remoteStockPurchases: cfg.stockPurchases || [],
-            buyerFloats: cfg.buyerFloats || [],
           };
           setSession(updatedSession);
           await db.meta.put({ key: 'session', value: updatedSession });
@@ -240,6 +248,8 @@ export default function App() {
       processingCenters: loginData.config.processingCenters || [],
       inputCatalog: loginData.config.inputCatalog || [],
       trainings: loginData.config.trainings || [],
+      surveyTemplates: loginData.config.surveyTemplates || [],
+      certifications: loginData.config.certifications || [],
       remoteFarmers: loginData.config.farmers || [],
       remoteBags: loginData.config.bags || [],
       remotePurchases: loginData.config.purchases || [],
@@ -249,7 +259,6 @@ export default function App() {
       remoteExtractions: loginData.config.extractions || [],
       remoteDispatches: loginData.config.dispatches || [],
       remoteStockPurchases: loginData.config.stockPurchases || [],
-      buyerFloats: loginData.config.buyerFloats || [],
     };
     await db.meta.put({ key: 'session', value: newSession });
     if (loginData.directory) {
@@ -273,7 +282,7 @@ export default function App() {
   };
 
   if (loadingSession) {
-    return <div className="phone-frame" style={{ padding: 30 }}>Loading AgroSphere...</div>;
+    return <div className="phone-frame" style={{ padding: 30, color: '#14110e' }}>Loading...</div>;
   }
 
   if (!session) {
@@ -282,8 +291,9 @@ export default function App() {
     );
   }
 
-  const navigate = (target) => {
+  const navigate = (target, mode = 'form') => {
     setScreen(target);
+    setEntryMode(mode);
     setMenuOpen(false);
   };
 
@@ -301,6 +311,8 @@ export default function App() {
     products,
     inputCatalog,
     trainings,
+    surveyTemplates,
+    certifications,
   } = session;
   const atFinalHub = isFinalHubName(agent.city);
 
@@ -309,47 +321,49 @@ export default function App() {
       {menuOpen && (
         <div className="drawer-backdrop" onClick={() => setMenuOpen(false)}>
           <div className="drawer-panel" onClick={(e) => e.stopPropagation()}>
-            <h2 style={{ fontSize: 22, marginBottom: 2 }}>AgroSphere</h2>
-            <p style={{ fontSize: 13, color: '#a7f3d0', marginBottom: 20 }}>
-              {agent.full_name || agent.username} • {agent.city} • v{APP_VERSION}
+            <h2 style={{ fontSize: 22, marginBottom: 2 }}>Field app</h2>
+            <p style={{ fontSize: 13, color: '#e2b15c', marginBottom: 20 }}>
+              {agent.full_name || agent.username} · {agent.city} · v{APP_VERSION}
             </p>
 
             <button className="drawer-item" onClick={() => navigate('home')}>
-              <Home size={18} /> Home Overview
+              <Home size={18} /> Home
             </button>
             {!atFinalHub && (
               <>
                 <button className="drawer-item" onClick={() => navigate('registration')}>
-                  <UserPlus size={18} /> Registration
+                  <UserPlus size={18} /> Register
                 </button>
                 <button className="drawer-item" onClick={() => navigate('inputs')}>
-                  <Sprout size={18} /> Input Supply
+                  <Sprout size={18} /> Inputs
                 </button>
               </>
             )}
             <button className="drawer-item" onClick={() => navigate('buying')}>
-              <ShoppingCart size={18} /> Buying Produce
+              <ShoppingCart size={18} /> Buying
             </button>
             {!atFinalHub && (
               <>
                 <button className="drawer-item" onClick={() => navigate('mapping')}>
-                  <Map size={18} /> Farm Mapping
+                  <Map size={18} /> Farm map
                 </button>
                 <button className="drawer-item" onClick={() => navigate('training')}>
-                  <GraduationCap size={18} /> Training &amp; Materials
+                  <GraduationCap size={18} /> Training
                 </button>
                 <button className="drawer-item" onClick={() => navigate('activities')}>
-                  <ClipboardList size={18} /> Field Activities
+                  <ClipboardList size={18} /> Field work
+                </button>
+                <button className="drawer-item" onClick={() => navigate('contracts')}>
+                  <FileSignature size={18} /> Contract
+                </button>
+                <button className="drawer-item" onClick={() => navigate('surveys')}>
+                  <ListChecks size={18} /> Survey
                 </button>
               </>
             )}
-            <button className="drawer-item" onClick={() => navigate('aggregation')}>
-              <Truck size={18} /> Aggregation
-            </button>
-
             <div style={{ marginTop: 'auto', borderTop: '1px solid rgba(255,255,255,0.15)', paddingTop: 12 }}>
               <button className="drawer-item" style={{ color: '#fca5a5' }} onClick={handleLogout}>
-                <LogOut size={18} /> Sign out
+                <LogOut size={18} /> Log out
               </button>
             </div>
           </div>
@@ -364,10 +378,11 @@ export default function App() {
                 className="menu-btn"
                 style={{ background: 'rgba(255,255,255,0.18)' }}
                 onClick={() => setMenuOpen(true)}
+                aria-label="Menu"
               >
                 <Menu size={20} />
               </button>
-              <h1>AgroSphere</h1>
+              <h1>Field app</h1>
             </div>
             <button
               type="button"
@@ -375,7 +390,7 @@ export default function App() {
               style={{ border: 'none', cursor: 'pointer' }}
               className={`status-pill ${isOnline ? 'status-online' : 'status-offline'}`}
             >
-              {isOnline ? 'Online (Tap Offline)' : 'Offline (Tap Sync)'}
+              {isOnline ? 'Online' : 'Offline'}
             </button>
           </div>
           <p>
@@ -387,7 +402,7 @@ export default function App() {
       ) : (
         <div className="page-topbar" style={{ justifyContent: 'space-between' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <button className="menu-btn" onClick={() => setMenuOpen(true)}>
+            <button className="menu-btn" onClick={() => setMenuOpen(true)} aria-label="Menu">
               <Menu size={20} />
             </button>
             <button className="back-btn" onClick={() => setScreen('home')}>
@@ -400,7 +415,7 @@ export default function App() {
             style={{ border: 'none', cursor: 'pointer' }}
             className={`status-pill ${isOnline ? 'status-online' : 'status-offline'}`}
           >
-            {isOnline ? `${agent.full_name || agent.username} • ${agent.city}` : `${agent.full_name || agent.username} • Offline`}
+            {isOnline ? `${agent.full_name || agent.username} · ${agent.city}` : `${agent.full_name || agent.username} · offline`}
           </button>
         </div>
       )}
@@ -429,14 +444,22 @@ export default function App() {
           </div>
         )}
 
-        {screen === 'home' && <HomeGrid onSelect={navigate} finalHub={atFinalHub} />}
+        {screen === 'home' && (
+          <HomeGrid
+            onSelect={(key) => navigate(key, 'form')}
+            onHistory={(key) => navigate(key, 'history')}
+            finalHub={atFinalHub}
+          />
+        )}
         {screen === 'registration' && (
           <RegistrationScreen
             agent={agent}
             wards={wards}
             farmers={farmersList}
+            certifications={certifications || []}
             onSaved={handleAfterSave}
-            onGoHome={() => setScreen('home')}
+            onGoHome={() => navigate('home')}
+            openHistory={entryMode === 'history'}
           />
         )}
         {screen === 'inputs' && (
@@ -445,6 +468,7 @@ export default function App() {
             farmers={farmersList}
             inputCatalog={inputCatalog || []}
             onSaved={handleAfterSave}
+            openHistory={entryMode === 'history'}
           />
         )}
         {screen === 'buying' && (
@@ -454,12 +478,12 @@ export default function App() {
             products={products}
             purchases={purchasesList}
             stockPurchases={session.remoteStockPurchases || []}
-            buyerFloats={session.buyerFloats || []}
             onSaved={handleAfterSave}
+            openHistory={entryMode === 'history'}
           />
         )}
         {screen === 'mapping' && (
-          <MappingScreen agent={agent} farmers={farmersList} onSaved={handleAfterSave} />
+          <MappingScreen agent={agent} farmers={farmersList} onSaved={handleAfterSave} openHistory={entryMode === 'history'} />
         )}
         {screen === 'training' && (
           <TrainingScreen
@@ -467,6 +491,7 @@ export default function App() {
             farmers={farmersList}
             trainings={trainings}
             onSaved={handleAfterSave}
+            openHistory={entryMode === 'history'}
           />
         )}
         {screen === 'activities' && (
@@ -475,46 +500,47 @@ export default function App() {
             farmers={farmersList}
             products={products || []}
             onSaved={handleAfterSave}
+            openHistory={entryMode === 'history'}
           />
         )}
-        {screen === 'aggregation' && (
-          <AggregationScreen
+        {screen === 'contracts' && (
+          <ContractScreen
             agent={agent}
-            products={products || []}
             farmers={farmersList}
-            purchases={purchasesList}
-            wards={wards || []}
-            wardHubs={session.wardHubs || []}
-            remoteLoadings={session.remoteLoadings || []}
-            remoteOffloads={session.remoteOffloads || []}
-            remoteCleanings={session.remoteCleanings || []}
-            remoteExtractions={session.remoteExtractions || []}
-            remoteDispatches={session.remoteDispatches || []}
-            stockPurchases={session.remoteStockPurchases || []}
             onSaved={handleAfterSave}
+            openHistory={entryMode === 'history'}
+          />
+        )}
+        {screen === 'surveys' && (
+          <SurveyScreen
+            agent={agent}
+            farmers={farmersList}
+            surveyTemplates={surveyTemplates || []}
+            onSaved={handleAfterSave}
+            openHistory={entryMode === 'history'}
           />
         )}
       </div>
 
       <div className="bottom-bar">
-        <button className="bottom-btn" style={{ color: '#245c3c' }} onClick={() => setScreen('home')}>
+        <button className="bottom-btn" style={{ color: '#e2b15c' }} onClick={() => setScreen('home')}>
           <Home size={20} /> Home
         </button>
 
         <button className="bottom-btn" onClick={() => runAutoSync(true)}>
           {syncing ? (
             <>
-              <RefreshCw size={18} color="#245c3c" /> Syncing...
+              <RefreshCw size={18} color="#e2b15c" /> Syncing...
             </>
           ) : isOnline ? (
             <>
-              <Cloud size={20} color={pendingCount > 0 ? '#d97706' : '#16a34a'} />
-              <span>{pendingCount > 0 ? `Sync Now (${pendingCount})` : 'All Synced'}</span>
+              <Cloud size={20} color={pendingCount > 0 ? '#b06820' : '#6e7330'} />
+              <span>{pendingCount > 0 ? `Sync (${pendingCount})` : 'All sent'}</span>
             </>
           ) : (
             <>
               <CloudOff size={20} color="#dc2626" />
-              <span style={{ color: '#dc2626' }}>Offline ({pendingCount} pending)</span>
+              <span style={{ color: '#dc2626' }}>Offline ({pendingCount} waiting)</span>
             </>
           )}
         </button>

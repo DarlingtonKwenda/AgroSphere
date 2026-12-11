@@ -99,12 +99,21 @@ export function exportDatasetToExcel({ dataset, data, cityFilter, rangeMode, fro
     }
     downloadExcelCsv(
       `AgroSphere_Farmers_${cityTag}_${dateTag}.csv`,
-      ['Farmer Code', 'First Name', 'Surname', 'Gender', 'Marital Status', 'Date of Birth', 'National ID', 'Farmer Type', 'Province', 'City', 'Ward', 'Has Bank', 'Bank Name', 'Account Number', 'Total Sold (kg)', 'Total Earned ($)', 'Registered Date'],
+      ['Farmer Code', 'First Name', 'Surname', 'Gender', 'Marital Status', 'Date of Birth', 'National ID', 'Farmer Type', 'Certifications', 'Province', 'City', 'Ward', 'Has Bank', 'Bank Name', 'Account Number', 'Total Sold (kg)', 'Total Earned ($)', 'Registered Date'],
       rows.map((f) => {
         const st = totals[f.farmer_code] || { kg: 0, usd: 0 };
         return [
           f.farmer_code, f.first_name, f.surname, f.gender || 'Male', f.marital_status || 'Single',
-          f.date_of_birth || '', f.national_id, f.farmer_type, f.province || '', f.city || '', f.ward || '',
+          f.date_of_birth || '', f.national_id, f.farmer_type || '',
+          (() => {
+            try {
+              const names = Array.isArray(f.certifications) ? f.certifications : JSON.parse(f.certifications || '[]');
+              return Array.isArray(names) ? names.join(', ') : '';
+            } catch {
+              return '';
+            }
+          })(),
+          f.province || '', f.city || '', f.ward || '',
           f.has_bank_details ? 'Yes' : 'No', f.bank_name || '', f.account_number || '',
           st.kg.toFixed(2), st.usd.toFixed(2), getRecordDateStr(f.created_at),
         ];

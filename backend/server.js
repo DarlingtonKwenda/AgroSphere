@@ -5,6 +5,7 @@ const path = require('path');
 const fs = require('fs');
 const crypto = require('crypto');
 const pool = require('./db');
+const { buildContractPdf, signatureBuffer } = require('./contractPdf');
 const { initAdminTables, mountAdminAuth, denyUnlessSuper } = require('./adminAuth');
 require('dotenv').config();
 
@@ -106,6 +107,8 @@ async function initDatabase() {
       has_bank_details TINYINT(1) DEFAULT 0,
       bank_name VARCHAR(100) NULL,
       account_number VARCHAR(50) NULL,
+      farmer_type VARCHAR(20) NULL,
+      certifications TEXT NULL,
       created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
     )
   `);
@@ -201,6 +204,9 @@ async function initDatabase() {
     'ALTER TABLE processing_batches ADD COLUMN bag_code VARCHAR(40) NULL',
     'ALTER TABLE processing_batches ADD COLUMN bag_status VARCHAR(40) DEFAULT "OK"',
     'ALTER TABLE processing_batches ADD COLUMN issue_note TEXT NULL',
+    'ALTER TABLE farmer_contracts ADD COLUMN photo_jpeg MEDIUMTEXT NULL',
+    'ALTER TABLE farmers ADD COLUMN farmer_type VARCHAR(20) NULL',
+    'ALTER TABLE farmers ADD COLUMN certifications TEXT NULL',
   ];
 
   for (const sql of alters) {
@@ -317,6 +323,40 @@ async function initDatabase() {
   `);
 
   await pool.query(`
+    CREATE TABLE IF NOT EXISTS certification_catalog (
+      id INT AUTO_INCREMENT PRIMARY KEY,
+      name VARCHAR(160) NOT NULL UNIQUE,
+      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    )
+  `);
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS survey_catalog (
+      id INT AUTO_INCREMENT PRIMARY KEY,
+      title VARCHAR(160) NOT NULL UNIQUE,
+      questions LONGTEXT NULL,
+      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    )
+  `);
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS surveys (
+      id INT AUTO_INCREMENT PRIMARY KEY,
+      client_uuid VARCHAR(64) NOT NULL UNIQUE,
+      farmer_code VARCHAR(30) NOT NULL,
+      city VARCHAR(100) NULL,
+      survey_title VARCHAR(160) NULL,
+      growth_stage VARCHAR(120) NULL,
+      pest_pressure VARCHAR(40) NULL,
+      answers LONGTEXT NULL,
+      general_notes TEXT NULL,
+      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+      INDEX idx_survey_city (city),
+      INDEX idx_survey_farmer (farmer_code)
+    )
+  `);
+
+  await pool.query(`
     CREATE TABLE IF NOT EXISTS training_catalog (
       id INT AUTO_INCREMENT PRIMARY KEY,
       title VARCHAR(150) NOT NULL UNIQUE,
@@ -372,6 +412,27 @@ async function initDatabase() {
       created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
       INDEX idx_activity_farmer (farmer_code),
       INDEX idx_activity_city (city)
+    )
+  `);
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS farmer_contracts (
+      id INT AUTO_INCREMENT PRIMARY KEY,
+      client_uuid VARCHAR(64) NOT NULL UNIQUE,
+      farmer_code VARCHAR(30) NOT NULL,
+      farmer_name VARCHAR(160) NULL,
+      national_id VARCHAR(50) NULL,
+      cell_number VARCHAR(40) NULL,
+      province VARCHAR(100) NULL,
+      city VARCHAR(100) NULL,
+      ward VARCHAR(100) NULL,
+      officer_name VARCHAR(100) NULL,
+      signed_at VARCHAR(40) NULL,
+      signature_jpeg MEDIUMTEXT NULL,
+      photo_jpeg MEDIUMTEXT NULL,
+      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+      INDEX idx_contract_city (city),
+      INDEX idx_contract_farmer (farmer_code)
     )
   `);
 
@@ -756,7 +817,7 @@ app.get('/api/districts', async (req, res) => {
 
 // ================= MOBILE LOGIN & CONFIG =================
 async function loadFieldDirectory() {
-  const [agents] = await pool.query('SELECT id, username, full_name, password FROM field_agents ORDER BY full_name');
+  const [agents] = await pool.query('SELECT id, username, full_name, password, province, city FROM field_agents ORDER BY full_name');
   const [locations] = await pool.query('SELECT * FROM locations ORDER BY province, city, ward');
   const [wardHubs] = await pool.query('SELECT * FROM ward_hubs ORDER BY city, name');
   const [products] = await pool.query('SELECT * FROM products WHERE active = 1 ORDER BY name ASC');
@@ -764,6 +825,8 @@ async function loadFieldDirectory() {
   const [processingCenters] = await pool.query('SELECT * FROM processing_centers ORDER BY name ASC');
   const [inputCatalog] = await pool.query('SELECT * FROM input_catalog ORDER BY name ASC');
   const [trainings] = await pool.query('SELECT * FROM training_catalog ORDER BY title ASC');
+  const [surveyTemplates] = await pool.query('SELECT * FROM survey_catalog ORDER BY title ASC');
+  const [certifications] = await pool.query('SELECT * FROM certification_catalog ORDER BY name ASC');
   const [districtRows] = await pool.query(
     'SELECT DISTINCT province, city FROM locations WHERE city IS NOT NULL AND city <> "" ORDER BY city'
   );
@@ -771,7 +834,7 @@ async function loadFieldDirectory() {
     ...districtRows.map((row) => ({ ...row, kind: 'district' })),
     ...FINAL_HUBS.map((city) => ({ province: 'Final hub', city, kind: 'final_hub' })),
   ];
-  return { agents, places, locations, wardHubs, products, processedProducts, processingCenters, inputCatalog, trainings };
+  return { agents, places, locations, wardHubs, products, processedProducts, processingCenters, inputCatalog, trainings, surveyTemplates, certifications };
 }
 
 app.post('/api/login', async (req, res) => {
@@ -785,21 +848,21 @@ app.post('/api/login', async (req, res) => {
     if (agents.length === 0) {
       return res.status(401).json({ success: false, message: 'That name and PIN do not match a field login.' });
     }
-    const asked = String(req.body.city || '').trim();
-    const hubName = canonicalFinalHub(asked);
+    const storedCity = String(agents[0].city || '').trim();
+    if (!storedCity) {
+      return res.status(400).json({ success: false, message: 'This login has no district yet. Ask the office to set the district for this name.' });
+    }
+    const hubName = canonicalFinalHub(storedCity);
     const [places] = hubName
       ? [[]]
       : await pool.query(
         'SELECT province, city FROM locations WHERE LOWER(city) = LOWER(?) LIMIT 1',
-        [asked]
+        [storedCity]
       );
-    if (!asked || (!hubName && places.length === 0)) {
-      return res.status(400).json({ success: false, message: 'Choose the district or final hub you are working in today.' });
-    }
     const agent = {
       ...agents[0],
-      city: hubName || places[0].city,
-      province: hubName ? 'Final hub' : places[0].province,
+      city: hubName || places[0]?.city || storedCity,
+      province: hubName ? 'Final hub' : (places[0]?.province || agents[0].province || ''),
     };
 
     const [wards] = await pool.query('SELECT * FROM locations WHERE city = ? ORDER BY ward ASC', [agent.city]);
@@ -809,6 +872,8 @@ app.post('/api/login', async (req, res) => {
     const [processingCenters] = await pool.query('SELECT * FROM processing_centers ORDER BY name ASC');
     const [inputCatalog] = await pool.query('SELECT * FROM input_catalog ORDER BY name ASC');
     const [trainings] = await pool.query('SELECT * FROM training_catalog ORDER BY title ASC');
+    const [surveyTemplates] = await pool.query('SELECT * FROM survey_catalog ORDER BY title ASC');
+    const [certifications] = await pool.query('SELECT * FROM certification_catalog ORDER BY name ASC');
     const [farmers] = await pool.query('SELECT * FROM farmers WHERE city = ? ORDER BY created_at DESC', [hubBuyingDistrict(agent.city) || agent.city]);
     const [bags] = await pool.query('SELECT * FROM purchase_bags WHERE city = ? ORDER BY created_at DESC LIMIT 200', [agent.city]);
     const [purchases] = await pool.query(
@@ -827,7 +892,7 @@ app.post('/api/login', async (req, res) => {
       agent,
       directory: await loadFieldDirectory(),
       config: {
-        wards, wardHubs, products, processedProducts, processingCenters, inputCatalog, trainings, farmers, bags, purchases,
+        wards, wardHubs, products, processedProducts, processingCenters, inputCatalog, trainings, surveyTemplates, certifications, farmers, bags, purchases,
         stockPurchases,
         buyerFloats: await fetchFloats(agent.city),
         ...aggregation,
@@ -848,6 +913,8 @@ app.get('/api/mobile-config', async (req, res) => {
     const [processingCenters] = await pool.query('SELECT * FROM processing_centers ORDER BY name ASC');
     const [inputCatalog] = await pool.query('SELECT * FROM input_catalog ORDER BY name ASC');
     const [trainings] = await pool.query('SELECT * FROM training_catalog ORDER BY title ASC');
+    const [surveyTemplates] = await pool.query('SELECT * FROM survey_catalog ORDER BY title ASC');
+    const [certifications] = await pool.query('SELECT * FROM certification_catalog ORDER BY name ASC');
     const [farmers] = await pool.query('SELECT * FROM farmers WHERE city = ? ORDER BY created_at DESC', [hubBuyingDistrict(city) || city || '']);
     const [bags] = await pool.query('SELECT * FROM purchase_bags WHERE city = ? ORDER BY created_at DESC LIMIT 200', [city || '']);
     const [purchases] = await pool.query(
@@ -862,7 +929,7 @@ app.get('/api/mobile-config', async (req, res) => {
     const stockPurchases = await fetchStockPurchases(city || '');
 
     res.json({
-      wards, wardHubs, products, processedProducts, processingCenters, inputCatalog, trainings, farmers, bags, purchases,
+      wards, wardHubs, products, processedProducts, processingCenters, inputCatalog, trainings, surveyTemplates, certifications, farmers, bags, purchases,
       stockPurchases,
       directory: await loadFieldDirectory(),
       buyerFloats: await fetchFloats(city || ''),
@@ -904,12 +971,14 @@ app.get('/api/admin/config', async (req, res) => {
     const [processingCenters] = await pool.query('SELECT * FROM processing_centers ORDER BY city, name');
     const [inputCatalog] = await pool.query('SELECT * FROM input_catalog ORDER BY name');
     const [trainings] = await pool.query('SELECT * FROM training_catalog ORDER BY title');
+    const [surveyTemplates] = await pool.query('SELECT * FROM survey_catalog ORDER BY title');
+    const [certifications] = await pool.query('SELECT * FROM certification_catalog ORDER BY name');
     const [agents] = await pool.query('SELECT id, username, password, full_name, province, city FROM field_agents ORDER BY city');
     const [appReleases] = await pool.query('SELECT * FROM app_releases ORDER BY id DESC');
 
     res.json({
       locations, wardHubs, products, processedProducts, processingCenters,
-      inputCatalog, trainings, agents, appReleases,
+      inputCatalog, trainings, surveyTemplates, certifications, agents, appReleases,
     });
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -1083,20 +1152,78 @@ app.delete('/api/admin/trainings/:id', async (req, res) => {
   res.json({ success: true });
 });
 
+app.post('/api/admin/surveys', async (req, res) => {
+  const title = String(req.body.title || '').trim();
+  const questions = Array.isArray(req.body.questions) ? req.body.questions : [];
+  const clean = questions
+    .map((item) => ({
+      label: String(item?.label || '').trim(),
+      options: Array.isArray(item?.options) ? item.options.map((option) => String(option).trim()).filter(Boolean) : [],
+    }))
+    .filter((item) => item.label);
+  if (!title || !clean.length) {
+    return res.status(400).json({ error: 'Enter a survey name and at least one question.' });
+  }
+  try {
+    await pool.query(
+      `INSERT INTO survey_catalog (title, questions) VALUES (?, ?)
+       ON DUPLICATE KEY UPDATE questions = VALUES(questions)`,
+      [title, JSON.stringify(clean)]
+    );
+    res.json({ success: true });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.delete('/api/admin/surveys/:id', async (req, res) => {
+  await pool.query('DELETE FROM survey_catalog WHERE id = ?', [req.params.id]);
+  res.json({ success: true });
+});
+
+app.post('/api/admin/certifications', async (req, res) => {
+  const name = String(req.body.name || '').trim();
+  if (!name) return res.status(400).json({ error: 'Enter the certification name.' });
+  try {
+    await pool.query(
+      'INSERT INTO certification_catalog (name) VALUES (?) ON DUPLICATE KEY UPDATE name = VALUES(name)',
+      [name]
+    );
+    res.json({ success: true });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.delete('/api/admin/certifications/:id', async (req, res) => {
+  await pool.query('DELETE FROM certification_catalog WHERE id = ?', [req.params.id]);
+  res.json({ success: true });
+});
+
 app.post('/api/admin/agents', async (req, res) => {
   const { password } = req.body;
   try {
     const fullName = String(req.body.full_name || req.body.username || '').trim().replace(/\s+/g, ' ');
     const pin = String(password || '').trim();
-    if (!fullName || !pin) {
-      return res.status(400).json({ error: 'Enter the person\'s name and a PIN.' });
+    const asked = String(req.body.city || '').trim();
+    if (!fullName || !pin || !asked) {
+      return res.status(400).json({ error: 'Enter the person\'s name, a PIN, and the district this login is for.' });
     }
+    const hubName = canonicalFinalHub(asked);
+    const [places] = hubName
+      ? [[]]
+      : await pool.query('SELECT province, city FROM locations WHERE LOWER(city) = LOWER(?) LIMIT 1', [asked]);
+    if (!hubName && !places.length) {
+      return res.status(400).json({ error: 'Choose a district that is already in Locations, or a final hub.' });
+    }
+    const city = hubName || places[0].city;
+    const province = hubName ? 'Final hub' : places[0].province;
     const signIn = fullName.toLowerCase();
     await pool.query(
       `INSERT INTO field_agents (username, password, full_name, province, city)
-       VALUES (?, ?, ?, '', '')
-       ON DUPLICATE KEY UPDATE password = VALUES(password), full_name = VALUES(full_name)`,
-      [signIn, pin, fullName]
+       VALUES (?, ?, ?, ?, ?)
+       ON DUPLICATE KEY UPDATE password = VALUES(password), full_name = VALUES(full_name), province = VALUES(province), city = VALUES(city)`,
+      [signIn, pin, fullName, province, city]
     );
     res.json({ success: true });
   } catch (err) {
@@ -1418,6 +1545,8 @@ app.post('/api/sync', async (req, res) => {
     extractions = [],
     dispatches = [],
     fieldActivities = [],
+    contracts = [],
+    surveys = [],
   } = req.body;
 
   const syncedUuids = [];
@@ -1429,8 +1558,8 @@ app.post('/api/sync', async (req, res) => {
     for (const f of farmers) {
       await conn.query(
         `INSERT INTO farmers 
-        (client_uuid, farmer_code, first_name, surname, gender, marital_status, date_of_birth, national_id, cell_number, remarks, ward, city, province, has_bank_details, bank_name, account_number)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        (client_uuid, farmer_code, first_name, surname, gender, marital_status, date_of_birth, national_id, cell_number, remarks, ward, city, province, has_bank_details, bank_name, account_number, farmer_type, certifications)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON DUPLICATE KEY UPDATE
           first_name = VALUES(first_name),
           surname = VALUES(surname),
@@ -1442,13 +1571,17 @@ app.post('/api/sync', async (req, res) => {
           ward = VALUES(ward),
           has_bank_details = VALUES(has_bank_details),
           bank_name = VALUES(bank_name),
-          account_number = VALUES(account_number)`,
+          account_number = VALUES(account_number),
+          farmer_type = VALUES(farmer_type),
+          certifications = VALUES(certifications)`,
         [
           f.client_uuid, f.farmer_code, f.first_name, f.surname,
           f.gender || 'Male', f.marital_status || 'Single', f.date_of_birth || '',
           f.national_id, f.cell_number || '', f.remarks || '',
           f.ward || '', f.city || '', f.province || '',
           f.has_bank_details ? 1 : 0, f.bank_name || null, f.account_number || null,
+          ['Organic', 'Inorganic', 'Both'].includes(f.farmer_type) ? f.farmer_type : '',
+          JSON.stringify(Array.isArray(f.certifications) ? f.certifications : []),
         ]
       );
       syncedUuids.push(f.client_uuid);
@@ -1691,6 +1824,68 @@ app.post('/api/sync', async (req, res) => {
       syncedUuids.push(d.client_uuid);
     }
 
+    for (const survey of surveys) {
+      if (!survey.client_uuid || !survey.farmer_code) continue;
+      const answers = typeof survey.answers === 'string' ? survey.answers : JSON.stringify(survey.answers || {});
+      await conn.query(
+        `INSERT INTO surveys
+         (client_uuid, farmer_code, city, survey_title, growth_stage, pest_pressure, answers, general_notes)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+         ON DUPLICATE KEY UPDATE
+           survey_title = VALUES(survey_title),
+           growth_stage = VALUES(growth_stage),
+           pest_pressure = VALUES(pest_pressure),
+           answers = VALUES(answers),
+           general_notes = VALUES(general_notes)`,
+        [
+          survey.client_uuid,
+          survey.farmer_code,
+          survey.city || '',
+          survey.survey_title || '',
+          survey.growth_stage || '',
+          survey.pest_pressure || '',
+          answers,
+          survey.general_notes || '',
+        ]
+      );
+      syncedUuids.push(survey.client_uuid);
+    }
+
+    for (const contract of contracts) {
+      if (!contract.client_uuid || !contract.farmer_code || !contract.signature_jpeg) continue;
+      await conn.query(
+        `INSERT INTO farmer_contracts
+         (client_uuid, farmer_code, farmer_name, national_id, cell_number, province, city, ward, officer_name, signed_at, signature_jpeg, photo_jpeg)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON DUPLICATE KEY UPDATE
+           farmer_name = VALUES(farmer_name),
+           national_id = VALUES(national_id),
+           cell_number = VALUES(cell_number),
+           province = VALUES(province),
+           city = VALUES(city),
+           ward = VALUES(ward),
+           officer_name = VALUES(officer_name),
+           signed_at = VALUES(signed_at),
+           signature_jpeg = VALUES(signature_jpeg),
+           photo_jpeg = VALUES(photo_jpeg)`,
+        [
+          contract.client_uuid,
+          contract.farmer_code,
+          contract.farmer_name || '',
+          contract.national_id || '',
+          contract.cell_number || '',
+          contract.province || '',
+          contract.city || '',
+          contract.ward || '',
+          contract.officer_name || '',
+          contract.signed_at || new Date().toISOString(),
+          contract.signature_jpeg,
+          contract.photo_jpeg || null,
+        ]
+      );
+      syncedUuids.push(contract.client_uuid);
+    }
+
     await conn.commit();
     res.json({ success: true, syncedUuids });
   } catch (err) {
@@ -1699,6 +1894,42 @@ app.post('/api/sync', async (req, res) => {
     res.status(500).json({ success: false, error: err.message });
   } finally {
     conn.release();
+  }
+});
+
+app.get('/api/admin/contracts/:uuid/pdf', async (req, res) => {
+  try {
+    const [rows] = await pool.query(
+      `SELECT c.*, f.first_name, f.surname
+       FROM farmer_contracts c
+       LEFT JOIN farmers f ON f.farmer_code = c.farmer_code
+       WHERE c.client_uuid = ?
+       LIMIT 1`,
+      [req.params.uuid]
+    );
+    if (!rows.length) return res.status(404).json({ error: 'That contract was not found.' });
+    const pdf = buildContractPdf(rows[0]);
+    const code = String(rows[0].farmer_code || 'farmer').replace(/[^a-zA-Z0-9_-]/g, '');
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `attachment; filename="Contract_${code}.pdf"`);
+    res.send(pdf);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.get('/api/admin/contracts/:uuid/photo', async (req, res) => {
+  try {
+    const [rows] = await pool.query(
+      'SELECT photo_jpeg FROM farmer_contracts WHERE client_uuid = ? LIMIT 1',
+      [req.params.uuid]
+    );
+    const jpeg = rows.length ? signatureBuffer(rows[0].photo_jpeg) : null;
+    if (!jpeg) return res.status(404).json({ error: 'That contract has no photo.' });
+    res.setHeader('Content-Type', 'image/jpeg');
+    res.send(jpeg);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
   }
 });
 
@@ -1756,6 +1987,26 @@ app.get('/api/dashboard', async (req, res) => {
       hasCity ? [city] : []
     );
 
+    const [surveys] = await pool.query(
+      `SELECT s.*, f.first_name, f.surname, f.ward, COALESCE(NULLIF(s.city,''), f.city) AS resolved_city
+       FROM surveys s
+       LEFT JOIN farmers f ON s.farmer_code = f.farmer_code
+       ${hasCity ? "WHERE COALESCE(NULLIF(s.city,''), f.city) = ?" : ''}
+       ORDER BY s.created_at DESC`,
+      hasCity ? [city] : []
+    );
+
+    const [contracts] = await pool.query(
+      `SELECT c.id, c.client_uuid, c.farmer_code, c.farmer_name, c.national_id, c.city, c.ward, c.province, c.officer_name, c.signed_at, c.created_at,
+              (c.photo_jpeg IS NOT NULL AND c.photo_jpeg <> '') AS has_photo,
+              f.first_name, f.surname
+       FROM farmer_contracts c
+       LEFT JOIN farmers f ON f.farmer_code = c.farmer_code
+       ${hasCity ? 'WHERE c.city = ?' : ''}
+       ORDER BY c.created_at DESC`,
+      hasCity ? [city] : []
+    );
+
     const [fieldActivities] = await pool.query(
       `SELECT a.*, f.first_name, f.surname, f.ward, COALESCE(NULLIF(a.city,''), f.city) AS resolved_city
        FROM field_activities a
@@ -1801,6 +2052,8 @@ app.get('/api/dashboard', async (req, res) => {
       fieldActivities,
       processing,
       buyerFloats,
+      contracts,
+      surveys,
       ...aggregation,
     });
   } catch (err) {

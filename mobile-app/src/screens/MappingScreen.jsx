@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from 'react';
-import { History } from 'lucide-react';
 import { db } from '../db';
 import { API_URL } from '../sync';
 import { makeUuid } from '../utils';
@@ -57,8 +56,8 @@ function parseCoords(raw) {
   }
 }
 
-export default function MappingScreen({ agent, farmers, onSaved }) {
-  const [viewMode, setViewMode] = useState('form');
+export default function MappingScreen({ agent, farmers, onSaved, openHistory = false }) {
+  const [viewMode, setViewMode] = useState(openHistory ? 'history' : 'form');
   const [historyList, setHistoryList] = useState([]);
   const [histPage, setHistPage] = useState(1);
 
@@ -314,11 +313,11 @@ export default function MappingScreen({ agent, farmers, onSaved }) {
     return (
       <div>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
-          <h2 className="page-title" style={{ marginBottom: 0 }}>Mapping History ({historyList.length})</h2>
+          <h2 className="page-title" style={{ marginBottom: 0 }}>Map history ({historyList.length})</h2>
           <button
             type="button"
             onClick={() => setViewMode('form')}
-            style={{ border: '1px solid #245c3c', background: '#ecfdf5', color: '#14452b', padding: '7px 12px', borderRadius: 999, fontSize: 12, fontWeight: 700, cursor: 'pointer' }}
+            style={{ border: '1px solid #6e7330', background: '#f7f8f2', color: '#14110e', padding: '7px 12px', borderRadius: 0, fontSize: 12, fontWeight: 700, cursor: 'pointer' }}
           >
             + Map Farm
           </button>
@@ -329,16 +328,16 @@ export default function MappingScreen({ agent, farmers, onSaved }) {
             const coords = parseCoords(m.coordinates);
             const ha = Number(m.area_hectares) > 0 ? Number(m.area_hectares) : calcAreaHectares(coords);
             return (
-              <div key={m.client_uuid || m.id || idx} style={{ background: 'white', borderRadius: 12, padding: 12, border: '1px solid #e5e7eb', display: 'flex', gap: 12, alignItems: 'center' }}>
+              <div key={m.client_uuid || m.id || idx} style={{ background: 'white', borderRadius: 0, padding: 12, border: '1px solid #e5e7eb', display: 'flex', gap: 12, alignItems: 'center' }}>
                 {renderMiniSvg(coords)}
                 <div style={{ flex: 1 }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                     <strong style={{ fontSize: 14 }}>{m.farmer_code}</strong>
-                    <span style={{ fontSize: 11, fontWeight: 700, padding: '2px 8px', borderRadius: 999, background: m.syncStatus === 'pending' ? '#fef3c7' : '#d1fae5', color: m.syncStatus === 'pending' ? '#92400e' : '#065f46' }}>
+                    <span style={{ fontSize: 11, fontWeight: 700, padding: '2px 8px', borderRadius: 0, background: m.syncStatus === 'pending' ? '#fef3c7' : '#e8ead4', color: m.syncStatus === 'pending' ? '#92400e' : '#3e4216' }}>
                       {m.syncStatus === 'pending' ? '⏳ Pending' : '✅ Synced'}
                     </span>
                   </div>
-                  <div style={{ fontSize: 13, color: '#14452b', fontWeight: 700, marginTop: 3 }}>
+                  <div style={{ fontSize: 13, color: '#14110e', fontWeight: 700, marginTop: 3 }}>
                     {ha.toFixed(2)} hectares • {m.point_count || coords.length} pts
                   </div>
                   <div style={{ fontSize: 11, color: '#6b7280', marginTop: 2 }}>
@@ -360,7 +359,7 @@ export default function MappingScreen({ agent, farmers, onSaved }) {
     const allPts = livePos && !closed ? [...points, livePos] : points;
     if (allPts.length === 0) {
       return (
-        <div style={{ height: 150, background: '#16201a', borderRadius: 12, marginTop: 10, display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#6b7280', fontSize: 13 }}>
+        <div style={{ height: 150, background: '#16201a', borderRadius: 0, marginTop: 10, display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#6b7280', fontSize: 13 }}>
           Shape will draw here live as you walk...
         </div>
       );
@@ -387,7 +386,7 @@ export default function MappingScreen({ agent, farmers, onSaved }) {
     const currentSvg = livePos ? toSvg(livePos) : trailSvg[trailSvg.length - 1];
 
     return (
-      <svg width="100%" height="160" viewBox="0 0 260 160" style={{ background: '#16201a', borderRadius: 12, marginTop: 10, border: '1px solid #2d4235' }}>
+      <svg width="100%" height="160" viewBox="0 0 260 160" style={{ background: '#16201a', borderRadius: 0, marginTop: 10, border: '1px solid #2d4235' }}>
         {closed && trailSvg.length >= 3 ? (
           <polygon points={trailStr} fill="rgba(74, 222, 128, 0.35)" stroke="#4ade80" strokeWidth="3" />
         ) : (
@@ -416,16 +415,7 @@ export default function MappingScreen({ agent, farmers, onSaved }) {
 
   return (
     <div>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
-        <h2 className="page-title" style={{ marginBottom: 0 }}>Farm Mapping</h2>
-        <button
-          type="button"
-          onClick={() => { loadHistory(); setHistPage(1); setViewMode('history'); }}
-          style={{ display: 'inline-flex', alignItems: 'center', gap: 5, border: '1px solid #1d63b8', background: '#eff6ff', color: '#1d63b8', padding: '7px 12px', borderRadius: 999, fontSize: 12, fontWeight: 700, cursor: 'pointer' }}
-        >
-          <History size={14} /> History ({historyList.length})
-        </button>
-      </div>
+      <h2 className="page-title">Map a farm</h2>
 
       <FarmerCodeField farmers={farmers} city={agent.city} value={farmerCode} onChange={setFarmerCode} />
 
@@ -435,13 +425,13 @@ export default function MappingScreen({ agent, farmers, onSaved }) {
             {walking ? '🛰️ Live Walk Tracking' : closed ? '✅ Farm Shape Closed' : 'GPS Walk Mode'}
           </h3>
           {accuracy !== null && (
-            <span style={{ fontSize: 11, fontWeight: 700, padding: '3px 8px', borderRadius: 999, background: accuracy <= 15 ? '#065f46' : '#92400e', color: '#ecfdf5' }}>
+            <span style={{ fontSize: 11, fontWeight: 700, padding: '3px 8px', borderRadius: 0, background: accuracy <= 15 ? '#3e4216' : '#92400e', color: '#f7f8f2' }}>
               ±{accuracy}m • {lastTick}
             </span>
           )}
         </div>
 
-        <p style={{ fontSize: 12, color: '#a7f3d0', marginBottom: 4 }}>{statusMsg}</p>
+        <p style={{ fontSize: 12, color: '#b06820', marginBottom: 4 }}>{statusMsg}</p>
 
         {gpsWarning && (
           <div style={{ background: '#7f1d1d', color: '#fecaca', padding: '7px 10px', borderRadius: 8, fontSize: 12, marginTop: 6, textAlign: 'left' }}>
@@ -462,11 +452,11 @@ export default function MappingScreen({ agent, farmers, onSaved }) {
 
       {!walking && <button type="button" className="btn-blue" onClick={startWalk}>{closed ? '🔄 Re-Walk Farm Boundary' : '▶ Start Walk Around Farm'}</button>}
       {walking && (
-        <button type="button" onClick={closeShapeManually} style={{ width: '100%', padding: 14, borderRadius: 12, border: 'none', background: '#d97706', color: 'white', fontWeight: 700, fontSize: 15, cursor: 'pointer', marginBottom: 10 }}>
+        <button type="button" onClick={closeShapeManually} style={{ width: '100%', padding: 14, borderRadius: 0, border: 'none', background: '#d97706', color: 'white', fontWeight: 700, fontSize: 15, cursor: 'pointer', marginBottom: 10 }}>
           ⏹ Stop &amp; Close Shape Manually
         </button>
       )}
-      <button type="button" onClick={simulateIrregularWalk} style={{ width: '100%', padding: 11, borderRadius: 10, border: '1px dashed #1d63b8', background: '#eff6ff', color: '#1d63b8', fontWeight: 700, fontSize: 13, cursor: 'pointer', marginBottom: 10 }}>
+      <button type="button" onClick={simulateIrregularWalk} style={{ width: '100%', padding: 11, borderRadius: 0, border: '1px dashed #6e7330', background: '#e8ead4', color: '#6e7330', fontWeight: 700, fontSize: 13, cursor: 'pointer', marginBottom: 10 }}>
         🧪 Simulate Irregular Walk (Indoor Demo)
       </button>
       <button type="button" className="btn-primary" onClick={handleSave}>Save Farm Boundary ({areaHa.toFixed(2)} ha)</button>

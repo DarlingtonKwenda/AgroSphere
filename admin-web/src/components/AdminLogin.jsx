@@ -23,7 +23,7 @@ export default function AdminLogin({ onSuccess }) {
       }
       onSuccess(json.user);
     } catch {
-      setError('Cannot reach the AgroSphere server.');
+      setError('Cannot reach the office computer.');
     } finally {
       setBusy(false);
     }
@@ -32,13 +32,13 @@ export default function AdminLogin({ onSuccess }) {
   return (
     <div className="admin-login">
       <form className="admin-login-card" onSubmit={submit}>
-        <p className="admin-login-kicker">AgroSphere headquarters</p>
-        <h1>Admin sign in</h1>
+        <p className="admin-login-kicker">Staff login</p>
+        <h1>Sign in</h1>
         <p className="admin-login-copy">
-          ICT, organisational admins, and district admins sign in here. Field officers use the phone app.
+          Office staff sign in here. Field staff use the phone app.
         </p>
         {error && <div className="admin-login-error">{error}</div>}
-        <label htmlFor="admin-identifier">Email or username</label>
+        <label htmlFor="admin-identifier">Name or email</label>
         <input
           id="admin-identifier"
           autoComplete="username"

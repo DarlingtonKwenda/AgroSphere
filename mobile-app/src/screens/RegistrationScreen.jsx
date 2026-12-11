@@ -1,15 +1,55 @@
 import { useState } from 'react';
-import { Pencil, ArrowLeft, History } from 'lucide-react';
+import { Pencil, ArrowLeft } from 'lucide-react';
 import { db } from '../db';
-import { makeUuid, generateFarmerCode } from '../utils';
+import { makeUuid, districtLetters } from '../utils';
 import MobilePager, { pageOf } from '../components/MobilePager';
 
-export default function RegistrationScreen({ agent, wards, farmers = [], onSaved, onGoHome }) {
-  const [viewMode, setViewMode] = useState('form');
+const FARMER_TYPES = ['Organic', 'Inorganic', 'Both'];
+
+function certNames(value) {
+  if (Array.isArray(value)) return value;
+  try {
+    const parsed = JSON.parse(value || '[]');
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function TypeAndCerts({ farmerType, onType, selected, onToggle, certifications }) {
+  return (
+    <>
+      <div className="form-group">
+        <label>Farmer type</label>
+        <div className="pill-group">
+          {FARMER_TYPES.map((type) => (
+            <button type="button" key={type} className={`pill-option ${farmerType === type ? 'active' : ''}`} onClick={() => onType(type)}>
+              {type}
+            </button>
+          ))}
+        </div>
+      </div>
+      <div className="form-group">
+        <label>Certifications trained on</label>
+        {certifications.length === 0 && <p className="code-hint">No certifications have been added in the office yet.</p>}
+        {certifications.map((item) => (
+          <label key={item.id || item.name} className="checkbox-row">
+            <input type="checkbox" checked={selected.includes(item.name)} onChange={() => onToggle(item.name)} />
+            {item.name}
+          </label>
+        ))}
+      </div>
+    </>
+  );
+}
+
+export default function RegistrationScreen({ agent, wards, farmers = [], certifications = [], onSaved, onGoHome, openHistory = false }) {
+  const [viewMode, setViewMode] = useState(openHistory ? 'history' : 'form');
   const [search, setSearch] = useState('');
   const [histPage, setHistPage] = useState(1);
   const [editing, setEditing] = useState(null);
 
+  const [codeRest, setCodeRest] = useState('');
   const [firstName, setFirstName] = useState('');
   const [surname, setSurname] = useState('');
   const [gender, setGender] = useState('Male');
@@ -18,6 +58,8 @@ export default function RegistrationScreen({ agent, wards, farmers = [], onSaved
   const [nationalId, setNationalId] = useState('');
   const [cellNumber, setCellNumber] = useState('');
   const [ward, setWard] = useState(wards[0]?.ward || '');
+  const [farmerType, setFarmerType] = useState('');
+  const [chosenCerts, setChosenCerts] = useState([]);
   const [hasBank, setHasBank] = useState(false);
   const [bankName, setBankName] = useState('');
   const [accountNumber, setAccountNumber] = useState('');
@@ -30,7 +72,24 @@ export default function RegistrationScreen({ agent, wards, farmers = [], onSaved
 
     const cleanId = nationalId.trim().toUpperCase();
     const idPattern = /^\d{2}-?\d{5,8}-?[A-Z]-?\d{2}$/;
+    const prefix = districtLetters(agent.city);
+    let rest = codeRest.trim().toUpperCase().replace(/[^A-Z0-9-]/g, '');
+    if (rest.startsWith(prefix)) rest = rest.slice(prefix.length);
+    const farmerCode = `${prefix}${rest}`;
 
+    if (!rest) {
+      alert('Type the rest of the farmer code. The first two letters are the district.');
+      return;
+    }
+    if (farmers.some((row) => String(row.farmer_code || '').toUpperCase() === farmerCode)) {
+      alert('That farmer code is already used. Type a different ending.');
+      return;
+    }
+
+    if (!farmerType) {
+      alert('Choose the farmer type: Organic, Inorganic, or Both.');
+      return;
+    }
     if (!firstName || !surname || !dob || !cleanId || !ward) {
       alert('Please fill First Name, Surname, Date of Birth, National ID, and Ward.');
       return;
@@ -46,7 +105,6 @@ export default function RegistrationScreen({ agent, wards, farmers = [], onSaved
 
     setSaving(true);
     try {
-      const farmerCode = generateFarmerCode(agent.city, ward, farmers);
       await db.farmers.add({
         client_uuid: makeUuid(),
         farmer_code: farmerCode,
@@ -60,6 +118,8 @@ export default function RegistrationScreen({ agent, wards, farmers = [], onSaved
         ward,
         city: agent.city,
         province: agent.province,
+        farmer_type: farmerType,
+        certifications: chosenCerts,
         has_bank_details: hasBank,
         bank_name: hasBank ? bankName : '',
         account_number: hasBank ? accountNumber : '',
@@ -67,12 +127,15 @@ export default function RegistrationScreen({ agent, wards, farmers = [], onSaved
       });
 
       setSavedFarmer({ farmerCode, fullName: `${firstName} ${surname}` });
+      setCodeRest('');
       setFirstName('');
       setSurname('');
       setMaritalStatus('Single');
       setDob('');
       setNationalId('');
       setCellNumber('');
+      setFarmerType('');
+      setChosenCerts([]);
       setHasBank(false);
       setBankName('');
       setAccountNumber('');
@@ -94,6 +157,8 @@ export default function RegistrationScreen({ agent, wards, farmers = [], onSaved
       national_id: f.national_id || '',
       cell_number: f.cell_number || '',
       ward: f.ward || wards[0]?.ward || '',
+      farmer_type: f.farmer_type || '',
+      certifications: certNames(f.certifications),
       has_bank_details: Boolean(f.has_bank_details),
       bank_name: f.bank_name || '',
       account_number: f.account_number || '',
@@ -104,6 +169,10 @@ export default function RegistrationScreen({ agent, wards, farmers = [], onSaved
     e.preventDefault();
     if (!editing.first_name || !editing.surname) {
       alert('First Name and Surname are required.');
+      return;
+    }
+    if (!editing.farmer_type) {
+      alert('Choose the farmer type: Organic, Inorganic, or Both.');
       return;
     }
     setSaving(true);
@@ -118,6 +187,8 @@ export default function RegistrationScreen({ agent, wards, farmers = [], onSaved
         national_id: editing.national_id.trim().toUpperCase(),
         cell_number: editing.cell_number,
         ward: editing.ward,
+        farmer_type: editing.farmer_type,
+        certifications: certNames(editing.certifications),
         city: agent.city,
         province: agent.province,
         has_bank_details: editing.has_bank_details,
@@ -163,12 +234,23 @@ export default function RegistrationScreen({ agent, wards, farmers = [], onSaved
             {wards.map((w) => <option key={w.id} value={w.ward}>{w.ward}</option>)}
           </select>
         </div>
+        <TypeAndCerts
+          farmerType={editing.farmer_type}
+          onType={(type) => setEditing({ ...editing, farmer_type: type })}
+          selected={certNames(editing.certifications)}
+          onToggle={(name) => {
+            const current = certNames(editing.certifications);
+            const next = current.includes(name) ? current.filter((item) => item !== name) : [...current, name];
+            setEditing({ ...editing, certifications: next });
+          }}
+          certifications={certifications}
+        />
         <label className="checkbox-row">
           <input type="checkbox" checked={editing.has_bank_details} onChange={(e) => setEditing({ ...editing, has_bank_details: e.target.checked })} />
           Has Bank Details?
         </label>
         {editing.has_bank_details && (
-          <div style={{ background: '#eef7f1', border: '1px solid #a7f3d0', padding: 12, borderRadius: 12, marginBottom: 14 }}>
+          <div style={{ background: '#f7f8f2', border: '1px solid #b06820', padding: 12, borderRadius: 0, marginBottom: 14 }}>
             <div className="form-group"><label>Bank / Mobile Money</label><input className="form-input" value={editing.bank_name} onChange={(e) => setEditing({ ...editing, bank_name: e.target.value })} /></div>
             <div className="form-group" style={{ marginBottom: 0 }}><label>Account Number</label><input className="form-input" value={editing.account_number} onChange={(e) => setEditing({ ...editing, account_number: e.target.value })} /></div>
           </div>
@@ -198,7 +280,7 @@ export default function RegistrationScreen({ agent, wards, farmers = [], onSaved
           <button
             type="button"
             onClick={() => setViewMode('form')}
-            style={{ border: '1px solid #245c3c', background: '#ecfdf5', color: '#14452b', padding: '7px 12px', borderRadius: 999, fontSize: 12, fontWeight: 700, cursor: 'pointer' }}
+            style={{ border: '1px solid #6e7330', background: '#f7f8f2', color: '#14110e', padding: '7px 12px', borderRadius: 0, fontSize: 12, fontWeight: 700, cursor: 'pointer' }}
           >
             + New Farmer
           </button>
@@ -215,18 +297,18 @@ export default function RegistrationScreen({ agent, wards, farmers = [], onSaved
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
           {pageRows.map((f) => (
-            <div key={f.farmer_code} style={{ background: 'white', borderRadius: 12, padding: 14, border: '1px solid #e5e7eb', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
+            <div key={f.farmer_code} style={{ background: 'white', borderRadius: 0, padding: 14, border: '1px solid #e5e7eb', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
               <div>
                 <div style={{ fontWeight: 700, fontSize: 15 }}>{f.first_name} {f.surname}</div>
-                <div style={{ fontSize: 12, color: '#14452b', fontFamily: 'monospace', fontWeight: 700 }}>
-                  {f.farmer_code} • {f.ward || agent.city} {Number(f.hectares) > 0 ? `• ${Number(f.hectares).toFixed(2)} ha` : ''}
+                <div style={{ fontSize: 12, color: '#14110e', fontFamily: 'monospace', fontWeight: 700 }}>
+                  {f.farmer_code} • {f.farmer_type || 'Type not set'} • {f.ward || agent.city} {Number(f.hectares) > 0 ? `• ${Number(f.hectares).toFixed(2)} ha` : ''}
                 </div>
                 <div style={{ fontSize: 12, color: '#6b7280', marginTop: 2 }}>ID: {f.national_id} {f.cell_number ? `• ${f.cell_number}` : ''}</div>
               </div>
               <button
                 type="button"
                 onClick={() => startEdit(f)}
-                style={{ border: '1px solid #1d63b8', background: '#eff6ff', color: '#1d63b8', padding: '8px 12px', borderRadius: 10, fontSize: 12, fontWeight: 700, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 5 }}
+                style={{ border: '1px solid #6e7330', background: '#e8ead4', color: '#6e7330', padding: '8px 12px', borderRadius: 0, fontSize: 12, fontWeight: 700, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 5 }}
               >
                 <Pencil size={14} /> Edit
               </button>
@@ -243,7 +325,7 @@ export default function RegistrationScreen({ agent, wards, farmers = [], onSaved
   if (savedFarmer) {
     return (
       <div>
-        <h2 className="page-title">Farmer Registration</h2>
+        <h2 className="page-title">Register a farmer</h2>
         <div className="success-card">
           <h3>✅ Registration Saved!</h3>
           <p style={{ color: '#374151', fontSize: 15 }}><strong>{savedFarmer.fullName}</strong> ({agent.city})</p>
@@ -257,17 +339,22 @@ export default function RegistrationScreen({ agent, wards, farmers = [], onSaved
 
   return (
     <form onSubmit={handleSave}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
-        <h2 className="page-title" style={{ marginBottom: 0 }}>Farmer Registration</h2>
-        <button
-          type="button"
-          onClick={() => { setHistPage(1); setViewMode('history'); }}
-          style={{ display: 'inline-flex', alignItems: 'center', gap: 5, border: '1px solid #1d63b8', background: '#eff6ff', color: '#1d63b8', padding: '7px 12px', borderRadius: 999, fontSize: 12, fontWeight: 700, cursor: 'pointer' }}
-        >
-          <History size={14} /> History ({farmers.length})
-        </button>
-      </div>
+      <h2 className="page-title">Register a farmer</h2>
 
+      <div className="form-group">
+        <label>Farmer code</label>
+        <div className="code-entry">
+          <span className="code-prefix">{districtLetters(agent.city)}</span>
+          <input
+            className="form-input"
+            placeholder="Type the rest"
+            value={codeRest}
+            maxLength={26}
+            onChange={(e) => setCodeRest(e.target.value.toUpperCase().replace(/[^A-Z0-9-]/g, ''))}
+          />
+        </div>
+        <p className="code-hint">The first two letters are the district. Type the rest of this farmer’s code.</p>
+      </div>
       <div className="form-group"><label>First Name</label><input className="form-input" placeholder="Enter name" value={firstName} onChange={(e) => setFirstName(e.target.value)} /></div>
       <div className="form-group"><label>Surname</label><input className="form-input" placeholder="Enter surname" value={surname} onChange={(e) => setSurname(e.target.value)} /></div>
       <div className="form-group">
@@ -302,6 +389,13 @@ export default function RegistrationScreen({ agent, wards, farmers = [], onSaved
           <input className="form-input" value={agent.province} disabled /><input className="form-input" value={agent.city} disabled />
         </div>
       </div>
+      <TypeAndCerts
+        farmerType={farmerType}
+        onType={setFarmerType}
+        selected={chosenCerts}
+        onToggle={(name) => setChosenCerts((current) => (current.includes(name) ? current.filter((item) => item !== name) : [...current, name]))}
+        certifications={certifications}
+      />
       <div className="form-group">
         <label>Ward in {agent.city}</label>
         <select className="form-select" value={ward} onChange={(e) => setWard(e.target.value)}>
@@ -314,7 +408,7 @@ export default function RegistrationScreen({ agent, wards, farmers = [], onSaved
         Has Bank Details?
       </label>
       {hasBank && (
-        <div style={{ background: '#eef7f1', border: '1px solid #a7f3d0', padding: 14, borderRadius: 12, marginBottom: 14 }}>
+        <div style={{ background: '#f7f8f2', border: '1px solid #b06820', padding: 14, borderRadius: 0, marginBottom: 14 }}>
           <div className="form-group"><label>Bank / Mobile Money Name</label><input className="form-input" placeholder="e.g. CBZ Bank / EcoCash" value={bankName} onChange={(e) => setBankName(e.target.value)} /></div>
           <div className="form-group" style={{ marginBottom: 0 }}><label>Account / Wallet Number</label><input className="form-input" placeholder="Enter account number" value={accountNumber} onChange={(e) => setAccountNumber(e.target.value)} /></div>
         </div>

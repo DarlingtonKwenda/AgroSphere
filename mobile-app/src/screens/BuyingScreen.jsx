@@ -1,7 +1,7 @@
 import { useState } from 'react';
-import { History, Printer } from 'lucide-react';
+import { Printer } from 'lucide-react';
 import { db } from '../db';
-import { makeUuid, buildBagCode, buyingTimeFor, calendarDay, floatAccount, mergeFarmerPurchases, purchasesOnDay, timeLabel } from '../utils';
+import { makeUuid, buildBagCode, buyingTimeFor, calendarDay, mergeFarmerPurchases, purchasesOnDay, timeLabel } from '../utils';
 import { hubBuyingDistrict, isFinalHubName } from '../aggregation';
 import FarmerCodeField from '../components/FarmerCodeField';
 import MobilePager, { pageOf } from '../components/MobilePager';
@@ -20,10 +20,6 @@ function formatStickerDate(iso) {
   const mm = String(d.getMonth() + 1).padStart(2, '0');
   const yyyy = d.getFullYear();
   return `${dd}.${mm}.${yyyy}`;
-}
-
-function money(value) {
-  return `$${Number(value || 0).toFixed(2)}`;
 }
 
 function formatMass(kg) {
@@ -205,7 +201,7 @@ function BagSticker({ row }) {
     ['DATE', row.date],
   ];
   return (
-    <div style={{ border: '3px solid #1b7a32', borderRadius: 12, overflow: 'hidden', background: '#ffffff', color: '#1b7a32' }}>
+    <div style={{ border: '3px solid #1b7a32', borderRadius: 0, overflow: 'hidden', background: '#ffffff', color: '#1b7a32' }}>
       {cells.map(([label, value], index) => (
         <div key={label} style={{ display: 'flex', alignItems: 'stretch', borderBottom: index === cells.length - 1 ? 'none' : '1px solid #1b7a32', minHeight: 32 }}>
           <div style={{ width: 112, flexShrink: 0, background: '#1b7a32', color: '#ffffff', WebkitTextFillColor: '#ffffff', fontWeight: 800, fontSize: 11, display: 'flex', alignItems: 'center', padding: '4px 8px' }}>
@@ -220,8 +216,8 @@ function BagSticker({ row }) {
   );
 }
 
-export default function BuyingScreen({ agent, farmers, products, purchases = [], stockPurchases = [], buyerFloats = [], onSaved }) {
-  const [viewMode, setViewMode] = useState('form');
+export default function BuyingScreen({ agent, farmers, products, purchases = [], stockPurchases = [], onSaved, openHistory = false }) {
+  const [viewMode, setViewMode] = useState(openHistory ? 'history' : 'form');
   const [histPage, setHistPage] = useState(1);
   const [farmerCode, setFarmerCode] = useState('');
   const [pickedFarmer, setPickedFarmer] = useState(null);
@@ -258,16 +254,6 @@ export default function BuyingScreen({ agent, farmers, products, purchases = [],
     .sort((a, b) => String(b.purchased_at || b.created_at || '').localeCompare(String(a.purchased_at || a.created_at || '')));
   const who = agent.full_name || agent.username || '';
   const buyingDistrict = isFinalHubName(agent.city) ? hubBuyingDistrict(agent.city) : '';
-  const openFloat = (buyerFloats || []).find((float) => {
-    if (float.status !== 'open') return false;
-    if (float.city && float.city !== agent.city) return false;
-    if (!float.issued_to) return true;
-    const holder = String(float.issued_to).trim().toLowerCase();
-    const name = String(who).trim().toLowerCase();
-    const signIn = String(agent.username || '').trim().toLowerCase();
-    return holder === name || holder === signIn;
-  });
-  const cash = floatAccount(openFloat, farmerHistory);
   const buyingTime = buyingTimeFor(farmerHistory, farmerCode, today);
   const purchaseOfDay = purchasesOnDay(farmerHistory, farmerCode, today) + 1;
 
@@ -373,11 +359,11 @@ export default function BuyingScreen({ agent, farmers, products, purchases = [],
     return (
       <div>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
-          <h2 className="page-title" style={{ marginBottom: 0 }}>Buying History</h2>
+          <h2 className="page-title" style={{ marginBottom: 0 }}>Buying history</h2>
           <button
             type="button"
             onClick={() => setViewMode('form')}
-            style={{ border: '1px solid #245c3c', background: '#ecfdf5', color: '#14452b', padding: '7px 12px', borderRadius: 999, fontSize: 12, fontWeight: 700, cursor: 'pointer' }}
+            style={{ border: '1px solid #6e7330', background: '#f7f8f2', color: '#14110e', padding: '7px 12px', borderRadius: 0, fontSize: 12, fontWeight: 700, cursor: 'pointer' }}
           >
             + Record Purchase
           </button>
@@ -394,13 +380,13 @@ export default function BuyingScreen({ agent, farmers, products, purchases = [],
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
           {pageRows.map((p, idx) => (
-            <div key={p.client_uuid || p.id || idx} style={{ background: 'white', borderRadius: 12, padding: 14, border: '1px solid #e5e7eb' }}>
+            <div key={p.client_uuid || p.id || idx} style={{ background: 'white', borderRadius: 0, padding: 14, border: '1px solid #e5e7eb' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                 <div>
                   <div style={{ fontSize: 11, color: '#6b7280' }}>Farmer</div>
                   <strong style={{ fontSize: 15 }}>{farmerDisplay(p)}</strong>
                 </div>
-                <span style={{ fontSize: 11, fontWeight: 700, padding: '3px 8px', borderRadius: 999, background: p.syncStatus === 'pending' ? '#fef3c7' : '#d1fae5', color: p.syncStatus === 'pending' ? '#92400e' : '#065f46' }}>
+                <span style={{ fontSize: 11, fontWeight: 700, padding: '3px 8px', borderRadius: 0, background: p.syncStatus === 'pending' ? '#fef3c7' : '#e8ead4', color: p.syncStatus === 'pending' ? '#92400e' : '#3e4216' }}>
                   {p.syncStatus === 'pending' ? '⏳ Pending' : '✅ Synced'}
                 </span>
               </div>
@@ -409,7 +395,7 @@ export default function BuyingScreen({ agent, farmers, products, purchases = [],
                 Bought <strong>{p.produce_name}</strong> • <strong>{Number(p.weight_kg).toFixed(1)} kg</strong>
               </div>
               <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 6, fontSize: 13, color: '#374151' }}>
-                <span>Paid <strong style={{ color: '#14452b' }}>${Number(p.total_payment).toFixed(2)}</strong></span>
+                <span>Paid <strong style={{ color: '#14110e' }}>${Number(p.total_payment).toFixed(2)}</strong></span>
                 <span>Bought by <strong>{p.recorded_by || '—'}</strong></span>
               </div>
               <div style={{ marginTop: 6, fontSize: 12, color: '#6b7280' }}>
@@ -420,8 +406,8 @@ export default function BuyingScreen({ agent, farmers, products, purchases = [],
                 const earlierKg = earlier.reduce((sum, item) => sum + Number(item.weight_kg || 0), 0);
                 const earlierUsd = earlier.reduce((sum, item) => sum + Number(item.total_payment || 0), 0);
                 return (
-                  <div style={{ marginTop: 8, background: '#f8faf9', borderRadius: 8, padding: 8 }}>
-                    <strong style={{ fontSize: 12, color: '#14452b' }}>Farmer history</strong>
+                  <div style={{ marginTop: 8, background: '#f7f8f2', borderRadius: 8, padding: 8 }}>
+                    <strong style={{ fontSize: 12, color: '#14110e' }}>Farmer history</strong>
                     <div style={{ fontSize: 12, color: '#374151', marginTop: 2 }}>
                       {earlier.length === 0
                         ? 'No earlier purchases for this farmer.'
@@ -458,7 +444,7 @@ export default function BuyingScreen({ agent, farmers, products, purchases = [],
             <strong>{savedLabels.totalWeight.toFixed(1)} kg</strong> (${savedLabels.totalPay.toFixed(2)})
             {savedLabels.buyingTime > 1 ? ` • ${timeLabel(savedLabels.buyingTime)} buying` : ''}
           </p>
-          <p style={{ fontSize: 12, fontWeight: 700, color: '#14452b', marginBottom: 8 }}>
+          <p style={{ fontSize: 12, fontWeight: 700, color: '#14110e', marginBottom: 8 }}>
             {rows.length} sticker{rows.length === 1 ? '' : 's'} — one for each bag
           </p>
           {rows.length > preview.length && (
@@ -485,16 +471,7 @@ export default function BuyingScreen({ agent, farmers, products, purchases = [],
 
   return (
     <form onSubmit={handleSave}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
-        <h2 className="page-title" style={{ marginBottom: 0 }}>{isFinalHubName(agent.city) ? `Buying at ${agent.city}` : 'Record Purchase'}</h2>
-        <button
-          type="button"
-          onClick={() => { setHistPage(1); setViewMode('history'); }}
-          style={{ display: 'inline-flex', alignItems: 'center', gap: 5, border: '1px solid #1d63b8', background: '#eff6ff', color: '#1d63b8', padding: '7px 12px', borderRadius: 999, fontSize: 12, fontWeight: 700, cursor: 'pointer' }}
-        >
-          <History size={14} /> History ({purchases.length})
-        </button>
-      </div>
+      <h2 className="page-title">{isFinalHubName(agent.city) ? `Buying at ${agent.city}` : 'Record a purchase'}</h2>
       {isFinalHubName(agent.city) && (
         <p style={{ fontSize: 13, color: '#374151', marginTop: 0 }}>
           {buyingDistrict
@@ -503,23 +480,6 @@ export default function BuyingScreen({ agent, farmers, products, purchases = [],
         </p>
       )}
 
-      {cash && (
-        <div style={{ background: cash.overspend > 0.009 ? '#fef2f2' : '#fffbeb', border: `1px solid ${cash.overspend > 0.009 ? '#fecaca' : '#fcd34d'}`, borderRadius: 12, padding: 12, marginBottom: 12 }}>
-          <div style={{ fontSize: 12, fontWeight: 800, color: '#92400e' }}>BUYING CASH FROM HQ</div>
-          <div style={{ fontSize: 14, marginTop: 4 }}>
-            {openFloat?.issued_to ? `${openFloat.issued_to} • ${openFloat.city || agent.city}` : 'Issued for this district'}
-          </div>
-          <div style={{ fontSize: 14, marginTop: 4 }}>Issued {money(cash.issued)} • Spent {money(cash.spent)}</div>
-          <div style={{ fontSize: 18, fontWeight: 800, marginTop: 2, color: cash.due > 0.009 ? '#92400e' : '#166534' }}>
-            Bring back {money(cash.due)}
-          </div>
-          {cash.overspend > 0.009 && (
-            <p style={{ fontSize: 12, color: '#991b1b', fontWeight: 700, marginTop: 4 }}>
-              Spending is {money(cash.overspend)} above the cash HQ issued.
-            </p>
-          )}
-        </div>
-      )}
       <FarmerCodeField
         farmers={farmers}
         city={agent.city}
@@ -532,7 +492,7 @@ export default function BuyingScreen({ agent, farmers, products, purchases = [],
         }}
       />
       {farmerCode && (
-        <p style={{ fontSize: 13, fontWeight: 700, color: buyingTime > 1 ? '#92400e' : '#065f46', marginTop: -6, marginBottom: 12 }}>
+        <p style={{ fontSize: 13, fontWeight: 700, color: buyingTime > 1 ? '#92400e' : '#3e4216', marginTop: -6, marginBottom: 12 }}>
           {timeLabel(buyingTime)} buying for this farmer. Bags in this purchase start at 1.
         </p>
       )}
@@ -569,13 +529,13 @@ export default function BuyingScreen({ agent, farmers, products, purchases = [],
       </div>
 
       {bags.length > 0 && (
-        <div style={{ background: '#ffffff', border: '1px solid #e5e7eb', borderRadius: 12, padding: 12, marginBottom: 12, maxHeight: 190, overflowY: 'auto' }}>
+        <div style={{ background: '#ffffff', border: '1px solid #e5e7eb', borderRadius: 0, padding: 12, marginBottom: 12, maxHeight: 190, overflowY: 'auto' }}>
           <div style={{ fontSize: 12, fontWeight: 700, color: '#4b5563', marginBottom: 8 }}>WEIGHED BAGS &amp; AUTO CODES ({bags.length})</div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
             {bags.map((w, idx) => {
               const code = bagCodeFor(idx + 1);
               return (
-                <div key={idx} style={{ background: '#ecfdf5', border: '1px solid #a7f3d0', color: '#14452b', padding: '6px 10px', borderRadius: 8, fontSize: 12, fontWeight: 600, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                <div key={idx} style={{ background: '#f7f8f2', border: '1px solid #b06820', color: '#14110e', padding: '6px 10px', borderRadius: 8, fontSize: 12, fontWeight: 600, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
                   <span style={{ fontFamily: 'monospace', fontWeight: 800 }}>{code}</span>
                   <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                     <strong>{w} kg</strong>
@@ -592,11 +552,6 @@ export default function BuyingScreen({ agent, farmers, products, purchases = [],
         <div>{bags.length} Bag(s) • {totalWeight.toFixed(2)} kg</div>
         <div style={{ fontSize: 22, marginTop: 4 }}>Total Payment: ${totalPayment}</div>
       </div>
-      {cash && Number(totalPayment) > cash.due + 0.009 && (
-        <p style={{ fontSize: 13, fontWeight: 800, color: '#991b1b', marginTop: -6 }}>
-          This purchase is more than the {money(cash.due)} still to bring back.
-        </p>
-      )}
 
       <button type="submit" className="btn-primary">Confirm &amp; Generate Bag Codes</button>
     </form>

@@ -68,15 +68,15 @@ export default function FarmerCodeField({ farmers, city, value, onChange, remote
     <div className="form-group">
       <label>Farmer</label>
       {selected ? (
-        <div style={{ background: '#ecfdf5', border: '1px solid #a7f3d0', borderRadius: 12, padding: 12 }}>
+        <div style={{ background: '#f7f8f2', border: '1px solid #b06820', borderRadius: 0, padding: 12 }}>
           <div style={{ fontWeight: 800, fontSize: 15 }}>{farmerName(selected)}</div>
-          <div style={{ fontSize: 12, color: '#065f46', marginTop: 2, fontFamily: 'monospace' }}>
+          <div style={{ fontSize: 12, color: '#3e4216', marginTop: 2, fontFamily: 'monospace' }}>
             {selected.farmer_code} • {selected.ward || city}
           </div>
           <button
             type="button"
             onClick={() => onChange('')}
-            style={{ marginTop: 8, border: 'none', background: 'transparent', color: '#1d63b8', fontWeight: 700, fontSize: 13, padding: 0, cursor: 'pointer' }}
+            style={{ marginTop: 8, border: 'none', background: 'transparent', color: '#6e7330', fontWeight: 700, fontSize: 13, padding: 0, cursor: 'pointer' }}
           >
             Search for a different farmer
           </button>
@@ -101,7 +101,7 @@ export default function FarmerCodeField({ farmers, city, value, onChange, remote
             <p style={{ fontSize: 12, color: '#991b1b', marginTop: 8 }}>No farmer matches that search.</p>
           )}
           {pageRows.length > 0 && (
-            <div style={{ marginTop: 8, background: 'white', border: '1px solid #e5e7eb', borderRadius: 12, overflow: 'hidden' }}>
+            <div style={{ marginTop: 8, background: 'white', border: '1px solid #e5e7eb', borderRadius: 0, overflow: 'hidden' }}>
               {pageRows.map((farmer) => (
                 <button
                   key={farmer.farmer_code}
@@ -119,7 +119,7 @@ export default function FarmerCodeField({ farmers, city, value, onChange, remote
                   }}
                 >
                   <div style={{ fontWeight: 700, fontSize: 14 }}>{farmerName(farmer)}</div>
-                  <div style={{ fontSize: 12, color: '#245c3c', fontFamily: 'monospace' }}>
+                  <div style={{ fontSize: 12, color: '#6e7330', fontFamily: 'monospace' }}>
                     {farmer.farmer_code} • {farmer.ward || city}
                   </div>
                 </button>

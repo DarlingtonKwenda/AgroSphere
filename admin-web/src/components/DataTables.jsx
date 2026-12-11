@@ -65,7 +65,7 @@ export function FarmersTable({ farmers, farmerTotals, search = '', city = '' }) 
           <thead>
             <tr>
               <th>Date</th><th>Farmer / Grower Code</th><th>Full Name</th><th>Gender</th><th>Marital</th>
-              <th>National ID</th><th>Cell</th><th>Ha</th><th>City &amp; Ward</th><th>Bank Details</th><th>Total Sold</th>
+              <th>National ID</th><th>Type</th><th>Certifications</th><th>Cell</th><th>Ha</th><th>City &amp; Ward</th><th>Bank Details</th><th>Total Sold</th>
             </tr>
           </thead>
           <tbody>
@@ -79,6 +79,15 @@ export function FarmersTable({ farmers, farmerTotals, search = '', city = '' }) 
                   <td>{f.gender || 'Male'}</td>
                   <td>{f.marital_status || 'Single'}</td>
                   <td>{f.national_id}</td>
+                  <td>{f.farmer_type || '-'}</td>
+                  <td style={{ fontSize: 12 }}>{(() => {
+                    try {
+                      const names = Array.isArray(f.certifications) ? f.certifications : JSON.parse(f.certifications || '[]');
+                      return Array.isArray(names) && names.length ? names.join(', ') : '-';
+                    } catch {
+                      return '-';
+                    }
+                  })()}</td>
                   <td>{f.cell_number || '-'}</td>
                   <td>{Number(f.hectares || 0).toFixed(2)} ha</td>
                   <td>{f.city || '-'} • {f.ward || '-'}</td>
@@ -87,7 +96,7 @@ export function FarmersTable({ farmers, farmerTotals, search = '', city = '' }) 
                 </tr>
               );
             })}
-            {filtered.length === 0 && <tr><td colSpan="11">No farmers match those filters.</td></tr>}
+            {filtered.length === 0 && <tr><td colSpan="13">No farmers match those filters.</td></tr>}
           </tbody>
         </table>
       </div>
@@ -206,7 +215,7 @@ export function BuyingTable({ purchases, bags = [], onRefresh, search = '', city
                 </tr>
               ))}
               {wardRows.length > 0 && (
-                <tr style={{ background: '#ecfdf5', fontWeight: 800 }}>
+                <tr style={{ background: '#f7f8f2', fontWeight: 800 }}>
                   <td>GRAND TOTAL ({wardRows.length} Wards)</td><td>-</td><td>{filteredPurchases.length}</td>
                   <td>{grandKg.toFixed(1)} kg</td><td>{(grandKg / 1000).toFixed(3)} tonnes</td><td>${grandUsd.toFixed(2)}</td>
                 </tr>
@@ -218,7 +227,7 @@ export function BuyingTable({ purchases, bags = [], onRefresh, search = '', city
         <ListPager state={wardPage} />
       </div>
 
-      <div className="card" style={{ borderColor: '#a7f3d0', background: '#f8fcf9' }}>
+      <div className="card" style={{ borderColor: '#b06820', background: '#f8fcf9' }}>
         <h3>🔍 Trace Bag Code or Farmer</h3>
         <p style={{ fontSize: 12, color: '#4b5563', marginBottom: 10 }}>
           Search by <strong>Bag Batch Code</strong>, <strong>Farmer / Grower Code</strong>, or <strong>Farmer Name</strong>.
@@ -239,7 +248,7 @@ export function BuyingTable({ purchases, bags = [], onRefresh, search = '', city
         {matchedBags.length > 0 && (
           <div style={{ marginTop: 14, display: 'flex', flexDirection: 'column', gap: 10 }}>
             {traceBagPage.pageRows.map((b) => (
-              <div key={b.bag_code} style={{ background: 'white', border: b.bag_status?.includes('Error') ? '2px solid #dc2626' : '2px solid #16a34a', borderRadius: 12, padding: 14 }}>
+              <div key={b.bag_code} style={{ background: 'white', border: b.bag_status?.includes('Error') ? '2px solid #dc2626' : '2px solid #6e7330', borderRadius: 0, padding: 14 }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
                   <div>
                     <span className="code-pill" style={{ fontSize: 14 }}>{b.bag_code}</span>
@@ -263,7 +272,7 @@ export function BuyingTable({ purchases, bags = [], onRefresh, search = '', city
         )}
 
         {q && matchedBags.length === 0 && matchedPurchases.length > 0 && (
-          <div style={{ marginTop: 12, background: 'white', border: '1px solid #a7f3d0', borderRadius: 10, padding: 12, fontSize: 13 }}>
+          <div style={{ marginTop: 12, background: 'white', border: '1px solid #b06820', borderRadius: 0, padding: 12, fontSize: 13 }}>
             <strong>Found {matchedPurchases.length} purchase(s) for "{traceQuery}":</strong>
             <ul style={{ marginTop: 6, paddingLeft: 18 }}>
               {tracePurchasePage.pageRows.map((p) => (
@@ -685,5 +694,162 @@ export function InputSupplyTable({ inputSupplies = [], search = '', city = '' })
         <ListPager state={supplyPage} />
       </div>
     </>
+  );
+}
+
+export function SurveysTable({ surveys, search = '', city = '' }) {
+  const page = usePagedRows(surveys, `${city}|${search}`);
+  return (
+    <div className="card">
+      <h3>Survey answers ({surveys.length})</h3>
+      <div className="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Date</th>
+              <th>Farmer</th>
+              <th>Code</th>
+              <th>Survey</th>
+              <th>Pests</th>
+              <th>Answers</th>
+              <th>Notes</th>
+            </tr>
+          </thead>
+          <tbody>
+            {page.pageRows.map((row) => {
+              const name = `${row.first_name || ''} ${row.surname || ''}`.trim() || row.farmer_code;
+              const answers = parseJsonSafe(row.answers, {});
+              const answerText = Object.entries(answers || {}).map(([key, value]) => `${key}: ${value}`).join(' · ') || '-';
+              return (
+                <tr key={row.client_uuid || row.id}>
+                  <td>{getRecordDateStr(row.created_at) || '-'}</td>
+                  <td><strong>{name}</strong></td>
+                  <td><span className="code-pill">{row.farmer_code}</span></td>
+                  <td>{row.survey_title || '-'}</td>
+                  <td>{row.pest_pressure || '-'}</td>
+                  <td style={{ fontSize: 12, maxWidth: 280 }}>{answerText}</td>
+                  <td style={{ fontSize: 12 }}>{row.general_notes || '-'}</td>
+                </tr>
+              );
+            })}
+            {surveys.length === 0 && <tr><td colSpan="7">No survey answers have been synced yet.</td></tr>}
+          </tbody>
+        </table>
+      </div>
+      <ListPager state={page} />
+    </div>
+  );
+}
+
+export function ContractsTable({ contracts, search = '', city = '' }) {
+  const [busy, setBusy] = useState('');
+  const [error, setError] = useState('');
+  const [photoUrl, setPhotoUrl] = useState('');
+  const page = usePagedRows(contracts, `${city}|${search}`);
+
+  const download = async (row) => {
+    setBusy(row.client_uuid);
+    setError('');
+    try {
+      const res = await api(`/api/admin/contracts/${encodeURIComponent(row.client_uuid)}/pdf`);
+      if (!res.ok) {
+        const json = await res.json().catch(() => ({}));
+        throw new Error(json.error || 'Could not download that contract.');
+      }
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `Contract_${row.farmer_code || 'farmer'}.pdf`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      setError(err.message || 'Could not download that contract.');
+    } finally {
+      setBusy('');
+    }
+  };
+
+  const viewPhoto = async (row) => {
+    setBusy(`photo-${row.client_uuid}`);
+    setError('');
+    try {
+      const res = await api(`/api/admin/contracts/${encodeURIComponent(row.client_uuid)}/photo`);
+      if (!res.ok) {
+        const json = await res.json().catch(() => ({}));
+        throw new Error(json.error || 'That contract has no photo.');
+      }
+      const blob = await res.blob();
+      if (photoUrl) URL.revokeObjectURL(photoUrl);
+      setPhotoUrl(URL.createObjectURL(blob));
+    } catch (err) {
+      setError(err.message || 'That contract has no photo.');
+    } finally {
+      setBusy('');
+    }
+  };
+
+  return (
+    <div className="card">
+      <h3>Signed contracts ({contracts.length})</h3>
+      {error && <p style={{ color: '#8a4e12', fontWeight: 700 }}>{error}</p>}
+      <div className="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Signed</th>
+              <th>Farmer</th>
+              <th>Code</th>
+              <th>National ID</th>
+              <th>Place</th>
+              <th>Recorded by</th>
+              <th>Photo</th>
+              <th>File</th>
+            </tr>
+          </thead>
+          <tbody>
+            {page.pageRows.map((row) => {
+              const name = `${row.first_name || ''} ${row.surname || ''}`.trim() || row.farmer_name || 'Farmer';
+              const when = String(row.signed_at || row.created_at || '').replace('T', ' ').slice(0, 16);
+              return (
+                <tr key={row.client_uuid || row.id}>
+                  <td>{when || '-'}</td>
+                  <td><strong>{name}</strong></td>
+                  <td><span className="code-pill">{row.farmer_code}</span></td>
+                  <td>{row.national_id || '-'}</td>
+                  <td>{[row.ward, row.city].filter(Boolean).join(', ') || '-'}</td>
+                  <td>{row.officer_name || '-'}</td>
+                  <td>
+                    {row.has_photo ? (
+                      <button type="button" className="btn-sm-green" disabled={busy === `photo-${row.client_uuid}`} onClick={() => viewPhoto(row)}>
+                        {busy === `photo-${row.client_uuid}` ? 'Opening…' : 'View photo'}
+                      </button>
+                    ) : '-'}
+                  </td>
+                  <td>
+                    <button type="button" className="btn-sm-green" disabled={busy === row.client_uuid} onClick={() => download(row)}>
+                      {busy === row.client_uuid ? 'Preparing…' : 'Download PDF'}
+                    </button>
+                  </td>
+                </tr>
+              );
+            })}
+            {contracts.length === 0 && <tr><td colSpan="8">No signed contracts have been synced yet.</td></tr>}
+          </tbody>
+        </table>
+      </div>
+      <ListPager state={page} />
+      {photoUrl && (
+        <div
+          role="presentation"
+          onClick={() => { URL.revokeObjectURL(photoUrl); setPhotoUrl(''); }}
+          style={{ position: 'fixed', inset: 0, background: 'rgba(20,17,14,0.72)', zIndex: 80, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 24 }}
+        >
+          <img src={photoUrl} alt="Farmer" style={{ maxWidth: 'min(480px, 90vw)', maxHeight: '80vh', background: '#fff', border: '2px solid #14110e' }} />
+        </div>
+      )}
+    </div>
   );
 }

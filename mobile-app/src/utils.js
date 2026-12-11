@@ -30,6 +30,11 @@ const DISTRICT_CODES = {
   marondera: 'MA',
 };
 
+export function districtLetters(city = '') {
+  const letters = String(city || '').replace(/[^a-zA-Z]/g, '').toUpperCase();
+  return (letters.slice(0, 2) || 'AG');
+}
+
 export function getDistrict2Code(city = '') {
   const key = String(city).trim().toLowerCase();
   if (DISTRICT_CODES[key]) return DISTRICT_CODES[key];
@@ -112,31 +117,6 @@ export function mergeFarmerPurchases(localRows = [], stockRows = []) {
     map.set(key, row);
   }
   return [...map.values()];
-}
-
-function samePerson(left, right) {
-  const a = String(left || '').trim().toLowerCase().replace(/\s+/g, ' ');
-  const b = String(right || '').trim().toLowerCase().replace(/\s+/g, ' ');
-  return Boolean(a) && a === b;
-}
-
-export function floatAccount(float, purchases) {
-  if (!float || float.status === 'closed') return null;
-  const start = new Date(float.issued_at).getTime();
-  const end = float.returned_at ? new Date(float.returned_at).getTime() : Number.POSITIVE_INFINITY;
-  const spent = (purchases || []).reduce((sum, row) => {
-    const time = new Date(row.purchased_at || row.created_at || 0).getTime();
-    if (!Number.isFinite(time) || time < start || time > end) return sum;
-    if (float.issued_to && !samePerson(row.recorded_by, float.issued_to)) return sum;
-    return sum + Number(row.total_payment || 0);
-  }, 0);
-  const issued = Number(float.amount_issued || 0);
-  return {
-    issued,
-    spent,
-    due: Math.max(0, issued - spent),
-    overspend: Math.max(0, spent - issued),
-  };
 }
 
 export function timeLabel(n) {

@@ -1,4 +1,3 @@
-import { computeAggregation } from '../utils/aggregation';
 import ListPager, { usePagedRows } from './ListPager';
 
 function calculateAge(dobStr) {
@@ -23,41 +22,59 @@ function calculateAge(dobStr) {
   return age >= 0 && age < 120 ? age : null;
 }
 
-function DonutChart({ title, segments }) {
+const CHART_COLORS = ['#6e7330', '#b06820', '#e2b15c', '#3e4216', '#8a4e12', '#a4a86a', '#c4843a', '#5c6230'];
+
+function chartPaint(color) {
+  const tops = {
+    '#6e7330': '#a4a86a',
+    '#b06820': '#e2b15c',
+    '#e2b15c': '#f6e4bc',
+    '#3e4216': '#6e7330',
+    '#8a4e12': '#e2b15c',
+    '#a4a86a': '#e8ead4',
+    '#c4843a': '#f3d7a4',
+    '#5c6230': '#c4c78a',
+    '#c5c8a4': '#e8ead4',
+  };
+  const top = tops[color] || '#e2b15c';
+  return `linear-gradient(180deg, ${top} 0%, ${color} 100%)`;
+}
+
+function DonutChart({ title, segments, rule = '' }) {
   const total = segments.reduce((s, x) => s + x.value, 0);
-  const radius = 44;
+  const radius = 52;
   const circumference = 2 * Math.PI * radius;
   let offset = 0;
 
   return (
-    <div className="card" style={{ marginBottom: 0 }}>
+    <div className={`card chart-card ${rule}`} style={{ marginBottom: 0 }}>
       <h3>{title}</h3>
       <div className="donut-wrap">
-        <svg width="116" height="116" viewBox="0 0 116 116">
-          <circle cx="58" cy="58" r={radius} fill="none" stroke="#e5e7eb" strokeWidth="18" />
+        <svg width="148" height="148" viewBox="0 0 148 148">
+          <circle cx="74" cy="74" r={radius} fill="none" stroke="#e8ead4" strokeWidth="22" />
           {total > 0 &&
             segments.map((seg) => {
               const frac = seg.value / total;
-              const dash = frac * circumference;
+              const dash = Math.max(frac * circumference - 2, 0);
               const el = (
                 <circle
                   key={seg.label}
-                  cx="58"
-                  cy="58"
+                  cx="74"
+                  cy="74"
                   r={radius}
                   fill="none"
                   stroke={seg.color}
-                  strokeWidth="18"
+                  strokeWidth="22"
                   strokeDasharray={`${dash} ${circumference - dash}`}
                   strokeDashoffset={-offset}
-                  transform="rotate(-90 58 58)"
+                  transform="rotate(-90 74 74)"
                 />
               );
-              offset += dash;
+              offset += frac * circumference;
               return el;
             })}
-          <text x="58" y="55" textAnchor="middle" fontSize="18" fontWeight="800" fill="#111827">{total}</text>
-          <text x="58" y="70" textAnchor="middle" fontSize="10" fill="#6b7280">TOTAL</text>
+          <text x="74" y="70" textAnchor="middle" fontSize="26" fontWeight="700" fill="#14110e" fontFamily="Palatino Linotype, Palatino, Georgia, serif">{total}</text>
+          <text x="74" y="88" textAnchor="middle" fontSize="11" fill="#8a4e12" letterSpacing="1.5">TOTAL</text>
         </svg>
 
         <div className="donut-legend">
@@ -70,6 +87,7 @@ function DonutChart({ title, segments }) {
                   {seg.label}
                 </span>
                 <span>{seg.value} ({pct}%)</span>
+                <div className="legend-bar"><span style={{ width: `${pct}%`, background: seg.color }} /></div>
               </div>
             );
           })}
@@ -90,23 +108,22 @@ function formatUsd(value) {
   return `$${Number(value || 0).toLocaleString(undefined, { maximumFractionDigits: 0 })}`;
 }
 
-function RankedBars({ title, note, items }) {
+function RankedBars({ title, note, items, rule = '' }) {
   const rows = [...items].sort((a, b) => b.value - a.value);
   const max = Math.max(...rows.map((row) => row.value), 0);
-  const span = Math.log10(max + 1) || 1;
 
   return (
-    <div className="card" style={{ marginBottom: 0 }}>
+    <div className={`card chart-card ${rule}`} style={{ marginBottom: 0 }}>
       <h3>{title}</h3>
       {note && <p className="rank-note">{note}</p>}
       <div className="rank-list">
         {rows.map((item) => {
-          const share = item.value > 0 ? (Math.log10(item.value + 1) / span) * 100 : 0;
+          const share = max > 0 && item.value > 0 ? Math.max((item.value / max) * 100, 8) : 0;
           return (
             <div key={item.label} className="rank-row">
               <div className="rank-label" title={item.label}>{item.label}</div>
               <div className="rank-track">
-                <div className="rank-fill" style={{ width: `${share}%`, background: item.color }} />
+                <div className="rank-fill" style={{ width: `${share}%`, background: chartPaint(item.color) }} />
               </div>
               <div className="rank-value">{item.display ?? item.value}</div>
             </div>
@@ -118,23 +135,28 @@ function RankedBars({ title, note, items }) {
   );
 }
 
-function VerticalBarChart({ title, items }) {
+function VerticalBarChart({ title, items, note, rule = '' }) {
   const maxVal = Math.max(...items.map((i) => i.value), 1);
   return (
-    <div className="card" style={{ marginBottom: 16 }}>
+    <div className={`card chart-card ${rule}`}>
       <h3>{title}</h3>
-      <div className="vbar-chart">
-        {items.map((item) => {
-          const barPx = item.value === 0 ? 4 : Math.max(Math.round((item.value / maxVal) * 150), 10);
-          return (
-            <div key={item.label} className="vbar-col">
-              <div className="vbar-val">{item.display ?? item.value}</div>
-              <div className="vbar-rect" style={{ height: `${barPx}px`, background: item.color }} />
-              <div className="vbar-name">{item.label}</div>
-            </div>
-          );
-        })}
-      </div>
+      {note && <p className="rank-note">{note}</p>}
+      {items.length === 0 ? (
+        <p className="rank-note">Nothing recorded yet.</p>
+      ) : (
+        <div className="vbar-chart">
+          {items.map((item) => {
+            const barPx = item.value === 0 ? 6 : Math.max(Math.round((item.value / maxVal) * 176), 14);
+            return (
+              <div key={item.label} className="vbar-col">
+                <div className="vbar-val">{item.display ?? item.value}</div>
+                <div className="vbar-rect" style={{ height: `${barPx}px`, background: chartPaint(item.color) }} />
+                <div className="vbar-name">{item.label}</div>
+              </div>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 }
@@ -155,14 +177,62 @@ export default function OverviewSection({ data, city = '' }) {
     wardMap[wName].count += 1;
   }
 
-  const cropColors = ['#245c3c', '#d97706', '#1d63b8', '#db2777', '#047857', '#7c3aed'];
   const cropItems = Object.entries(cropTotals)
     .sort((a, b) => b[1] - a[1])
     .map(([label, kg], idx) => ({
       label,
       value: kg,
       display: formatKg(kg),
-      color: cropColors[idx % cropColors.length],
+      color: CHART_COLORS[idx % CHART_COLORS.length],
+    }));
+
+  const farmers = data.farmers || [];
+  const typeColors = { Organic: '#6e7330', Inorganic: '#b06820', Both: '#e2b15c', 'Not set': '#c5c8a4' };
+  const typeCounts = { Organic: 0, Inorganic: 0, Both: 0, 'Not set': 0 };
+  const genderCounts = { Female: 0, Male: 0 };
+  const wardFarmers = {};
+  const certCounts = {};
+  for (const farmer of farmers) {
+    const type = typeColors[farmer.farmer_type] ? farmer.farmer_type : 'Not set';
+    typeCounts[type] += 1;
+    genderCounts[farmer.gender === 'Female' ? 'Female' : 'Male'] += 1;
+    const wardName = farmer.ward || 'No ward';
+    wardFarmers[wardName] = (wardFarmers[wardName] || 0) + 1;
+    let names = [];
+    if (Array.isArray(farmer.certifications)) names = farmer.certifications;
+    else {
+      try {
+        const parsed = JSON.parse(farmer.certifications || '[]');
+        names = Array.isArray(parsed) ? parsed : [];
+      } catch {
+        names = [];
+      }
+    }
+    for (const name of names) {
+      if (!name) continue;
+      certCounts[name] = (certCounts[name] || 0) + 1;
+    }
+  }
+  const typeSegments = Object.entries(typeCounts).map(([label, value]) => ({ label, value, color: typeColors[label] }));
+  const genderSegments = [
+    { label: 'Female', value: genderCounts.Female, color: '#b06820' },
+    { label: 'Male', value: genderCounts.Male, color: '#6e7330' },
+  ];
+  const wardFarmerItems = Object.entries(wardFarmers)
+    .sort((a, b) => b[1] - a[1])
+    .map(([label, value], idx) => ({
+      label,
+      value,
+      display: String(value),
+      color: CHART_COLORS[idx % CHART_COLORS.length],
+    }));
+  const certItems = Object.entries(certCounts)
+    .sort((a, b) => b[1] - a[1])
+    .map(([label, value], idx) => ({
+      label,
+      value,
+      display: String(value),
+      color: CHART_COLORS[(idx + 1) % CHART_COLORS.length],
     }));
 
   const wardRows = Object.values(wardMap).sort((a, b) => b.kg - a.kg);
@@ -172,15 +242,20 @@ export default function OverviewSection({ data, city = '' }) {
 
   return (
     <>
-      <AggregationSnapshot data={data} />
+      <div className="charts-grid">
+        <DonutChart title="Farmer type" segments={typeSegments} />
+        <DonutChart title="Gender" segments={genderSegments} rule="gold-rule" />
+      </div>
 
-      <VerticalBarChart
-        title="Produce purchased by crop"
-        items={cropItems}
-      />
+      <div className="charts-grid">
+        <VerticalBarChart title="Farmers by ward" items={wardFarmerItems} note="Registered farmers in each ward" />
+        <VerticalBarChart title="Crop bought" items={cropItems} note="Weight recorded at buying" rule="gold-rule" />
+      </div>
 
-      <div className="card">
-        <h3>Produce Intake by Ward (kg &amp; Tonnes)</h3>
+      <RankedBars title="Certifications" note="Farmers marked with each certificate" items={certItems} rule="bright-rule" />
+
+      <div className="card chart-card">
+        <h3>Intake by ward</h3>
         <div className="table-wrap">
           <table>
             <thead>
@@ -196,7 +271,7 @@ export default function OverviewSection({ data, city = '' }) {
                 </tr>
               ))}
               {wardRows.length > 0 && (
-                <tr style={{ background: '#ecfdf5', fontWeight: 800 }}>
+                <tr style={{ background: '#f7f8f2', fontWeight: 800 }}>
                   <td>GRAND TOTAL ({wardRows.length} Wards)</td><td>-</td><td>{purchases.length}</td>
                   <td>{grandKg.toFixed(1)} kg</td><td>{(grandKg / 1000).toFixed(3)} tonnes</td><td>${grandUsd.toFixed(2)}</td>
                 </tr>
@@ -208,53 +283,5 @@ export default function OverviewSection({ data, city = '' }) {
         <ListPager state={wardPage} />
       </div>
     </>
-  );
-}
-
-function AggregationSnapshot({ data }) {
-  const position = computeAggregation(data);
-  const leftBuying = position.wardRows.reduce((sum, row) => sum + Math.max(0, row.leftAtCollectionKg), 0);
-  const leftWards = (position.hubRows || []).reduce((sum, row) => sum + Math.max(0, row.leftAtWardHubKg), 0);
-  const shortages = position.tripWarnings.filter((row) => row.kind === 'shortage');
-  const cleaningWarnings = position.cleaningWarnings || [];
-  const shortageKg = shortages.reduce((sum, row) => sum + Number(row.shortage_kg || 0), 0);
-  const hasRed = shortages.length > 0 || cleaningWarnings.length > 0;
-  const finals = position.finals || [];
-  const oilLitres = finals.reduce((sum, row) => sum + Number(row.oilLitres || 0), 0);
-  const cakeKg = finals.reduce((sum, row) => sum + Number(row.cakeKg || 0), 0);
-  const slugKg = finals.reduce((sum, row) => sum + Number(row.slugKg || 0), 0);
-  const farmSeedKg = finals.reduce((sum, row) => sum + Number(row.farmSeedKg || 0), 0);
-  const blackKg = finals.reduce((sum, row) => sum + Number(row.sortBlackKg || 0), 0);
-  const whiteKg = finals.reduce((sum, row) => sum + Number(row.sortWhiteKg || 0), 0);
-  const hasPress = oilLitres + cakeKg + slugKg + farmSeedKg + blackKg + whiteKg > 0.009;
-
-  return (
-    <div className="card" style={hasRed ? { borderColor: '#fca5a5', background: '#fff1f2' } : undefined}>
-      <h3>Aggregation leftovers</h3>
-      {hasPress && (
-        <p style={{ fontSize: 14, marginBottom: 8 }}>
-          Oil {oilLitres.toFixed(1)} L • cake {cakeKg.toFixed(1)} kg • slug {slugKg.toFixed(1)} kg • farm seed {farmSeedKg.toFixed(1)} kg
-          {(blackKg > 0.009 || whiteKg > 0.009) ? ` • black ${blackKg.toFixed(1)} kg • white ${whiteKg.toFixed(1)} kg` : ''}
-        </p>
-      )}
-      <p style={{ fontSize: 14, marginBottom: 8, color: hasRed ? '#991b1b' : undefined }}>
-        {leftBuying.toFixed(1)} kg still at buying points • {leftWards.toFixed(1)} kg still at ward hubs
-        {hasRed ? ` • ${shortages.length} transit shortage${shortages.length === 1 ? '' : 's'} (${shortageKg.toFixed(1)} kg) • ${cleaningWarnings.length} high cleaning loss${cleaningWarnings.length === 1 ? '' : 'es'}` : ' • no shortages or excessive cleaning losses'}
-      </p>
-      {hasRed && (
-        <ul style={{ margin: 0, paddingLeft: 18, color: '#991b1b', fontSize: 13 }}>
-          {shortages.slice(0, 4).map((row) => (
-            <li key={row.loading_uuid}>
-              {row.stage === 'loading' ? 'Loading' : 'Offloading'} shortage • {row.route} • short {row.shortage_kg.toFixed(2)} kg
-            </li>
-          ))}
-          {cleaningWarnings.slice(0, 3).map((row) => (
-            <li key={row.client_uuid}>
-              Cleaning loss • {row.hub} • {row.loss_kg.toFixed(2)} kg ({Math.round(row.rate * 100)}%)
-            </li>
-          ))}
-        </ul>
-      )}
-    </div>
   );
 }

@@ -4,7 +4,7 @@ import { exportDatasetToExcel } from '../utils/exportExcel';
 
 export default function ExcelExportBar({ tab, data, selectedCity }) {
   const defaultDataset =
-    ['farmers', 'inputs', 'buying', 'mapping', 'training', 'activities', 'aggregation'].includes(tab)
+    ['farmers', 'inputs', 'buying', 'mapping', 'training', 'activities', 'surveys'].includes(tab)
       ? tab
       : 'buying';
 
@@ -16,7 +16,7 @@ export default function ExcelExportBar({ tab, data, selectedCity }) {
   const [toDate, setToDate] = useState(todayStr);
 
   useEffect(() => {
-    if (['farmers', 'inputs', 'buying', 'mapping', 'training', 'activities', 'aggregation'].includes(tab)) {
+    if (['farmers', 'inputs', 'buying', 'mapping', 'training', 'activities', 'surveys'].includes(tab)) {
       setDataset(tab);
     }
   }, [tab]);
@@ -48,28 +48,24 @@ export default function ExcelExportBar({ tab, data, selectedCity }) {
         justifyContent: 'space-between',
         flexWrap: 'wrap',
         gap: 10,
-        background: '#f8faf9',
+        background: '#f7f8f2',
       }}
     >
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 700, fontSize: 13, color: '#14452b' }}>
-        <FileSpreadsheet size={18} color="#16a34a" />
-        <span>Export to Excel</span>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 700, fontSize: 13, color: '#14110e' }}>
+        <FileSpreadsheet size={18} color="#6e7330" />
+        <span>Export</span>
       </div>
 
       <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
         <select className="city-select" value={dataset} onChange={(e) => setDataset(e.target.value)}>
-          <option value="farmers">Farmers Data</option>
-          <option value="inputs">Input Supplies</option>
-          <option value="buying">Buying &amp; Purchases</option>
-          <option value="bags">Individual Tagged Bags</option>
-          <option value="mapping">Farm GPS Mappings</option>
-          <option value="training">Training Sessions</option>
-          <option value="activities">Field Activities</option>
-          <option value="aggregation">Aggregation stock</option>
-          <option value="agg-trips">Loadings &amp; offloads</option>
-          <option value="agg-cleaning">Cleaning losses</option>
-          <option value="agg-extraction">Oil extraction</option>
-          <option value="agg-dispatch">Dispatch</option>
+          <option value="farmers">Farmer records</option>
+          <option value="inputs">Inputs given</option>
+          <option value="buying">Crop buying</option>
+          <option value="bags">Bag labels</option>
+          <option value="mapping">Farm maps</option>
+          <option value="training">Training</option>
+          <option value="activities">Field work</option>
+          <option value="surveys">Surveys</option>
         </select>
 
         <select className="city-select" value={rangeMode} onChange={(e) => setRangeMode(e.target.value)}>
@@ -91,7 +87,7 @@ export default function ExcelExportBar({ tab, data, selectedCity }) {
         )}
 
         <button type="button" className="btn-sm-green" onClick={handleDownload}>
-          📥 Download Excel
+          Download Excel
         </button>
       </div>
     </div>

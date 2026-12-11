@@ -5,16 +5,23 @@ import {
   ShoppingCart,
   Map as MapIcon,
   GraduationCap,
-  Truck,
   RefreshCw,
   Search,
-  Sliders,
   Download,
   Sprout,
   Upload,
   ClipboardList,
+  FileSignature,
+  ListChecks,
+  Award,
   Shield,
   LogOut,
+  MoreVertical,
+  FileSpreadsheet,
+  DollarSign,
+  MapPin,
+  Smartphone,
+  Package,
 } from 'lucide-react';
 import { API_URL } from './config';
 import { api } from './api';
@@ -33,8 +40,9 @@ import {
   MappingTable,
   TrainingTable,
   FieldActivitiesTable,
+  ContractsTable,
+  SurveysTable,
 } from './components/DataTables';
-import AggregationPanel from './components/AggregationPanel';
 
 function workingCityOf(user) {
   if (!user) return '';
@@ -53,6 +61,12 @@ export default function App() {
   const [authReady, setAuthReady] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [tab, setTab] = useState('overview');
+  const [cornerOpen, setCornerOpen] = useState(false);
+  const [setupSection, setSetupSection] = useState('menu');
+
+  useEffect(() => {
+    if (tab === 'aggregation') setTab('overview');
+  }, [tab]);
   const [search, setSearch] = useState('');
   const [selectedCity, setSelectedCity] = useState('');
   const [selectedProduct, setSelectedProduct] = useState('ALL');
@@ -79,6 +93,8 @@ export default function App() {
     inputSupplies: [],
     trainings: [],
     fieldActivities: [],
+    contracts: [],
+    surveys: [],
     loadings: [],
     offloads: [],
     cleanings: [],
@@ -94,6 +110,8 @@ export default function App() {
     processingCenters: [],
     inputCatalog: [],
     trainings: [],
+    surveyTemplates: [],
+    certifications: [],
     agents: [],
     appReleases: [],
   });
@@ -139,6 +157,8 @@ export default function App() {
         processingCenters: json.processingCenters || [],
         inputCatalog: json.inputCatalog || [],
         trainings: json.trainings || [],
+        surveyTemplates: json.surveyTemplates || [],
+        certifications: json.certifications || [],
         agents: json.agents || [],
         appReleases: json.appReleases || [],
       });
@@ -209,6 +229,8 @@ export default function App() {
     mappings: linkedToCrop(data.mappings || []),
     trainings: linkedToCrop(data.trainings || []),
     fieldActivities: linkedToCrop(data.fieldActivities || []),
+    contracts: linkedToCrop(data.contracts || []),
+    surveys: linkedToCrop(data.surveys || []),
     loadings: (data.loadings || []).filter(sameProduct),
     offloads: (data.offloads || []).filter(sameProduct),
     cleanings: (data.cleanings || []).filter(sameProduct),
@@ -235,6 +257,8 @@ export default function App() {
   const mappingsFiltered = scoped.mappings.filter(match);
   const trainingsFiltered = scoped.trainings.filter(match);
   const activitiesFiltered = scoped.fieldActivities.filter(match);
+  const contractsFiltered = (scoped.contracts || []).filter(match);
+  const surveysFiltered = (scoped.surveys || []).filter(match);
 
   const farmerTotals = {};
   for (const p of scoped.purchases) {
@@ -250,21 +274,20 @@ export default function App() {
   const districtOptions = [...new Set([...(data.cities || []), ...FINAL_HUBS])].sort((a, b) => a.localeCompare(b));
 
   const navItems = [
-    ...(auth?.role === 'admin' ? [] : [{ id: 'users', label: 'Admin accounts', icon: Shield }]),
-    { id: 'overview', label: 'Analytics Overview', icon: LayoutDashboard },
-    { id: 'console', label: 'HQ Setup Console', icon: Sliders },
-    { id: 'import', label: 'Import Excel Data', icon: Upload },
-    { id: 'farmers', label: `Farmers (${scoped.farmers.length})`, icon: Users },
-    { id: 'inputs', label: `Input Supply (${scoped.inputSupplies.length})`, icon: Sprout },
-    { id: 'buying', label: `Buying & Prices (${scoped.purchases.length})`, icon: ShoppingCart },
-    { id: 'mapping', label: `Farm Mapping (${scoped.mappings.length})`, icon: MapIcon },
+    ...(auth?.role === 'admin' ? [] : [{ id: 'users', label: 'Staff', icon: Shield }]),
+    { id: 'overview', label: 'Dashboard', icon: LayoutDashboard },
+    { id: 'farmers', label: `Farmer records (${scoped.farmers.length})`, icon: Users },
+    { id: 'inputs', label: `Inputs given (${scoped.inputSupplies.length})`, icon: Sprout },
+    { id: 'buying', label: `Crop buying (${scoped.purchases.length})`, icon: ShoppingCart },
+    { id: 'mapping', label: `Farm maps (${scoped.mappings.length})`, icon: MapIcon },
     { id: 'training', label: `Training (${scoped.trainings.length})`, icon: GraduationCap },
-    { id: 'activities', label: `Field Activities (${scoped.fieldActivities.length})`, icon: ClipboardList },
-    { id: 'aggregation', label: `Aggregation (${scoped.loadings.length})`, icon: Truck },
+    { id: 'activities', label: `Field work (${scoped.fieldActivities.length})`, icon: ClipboardList },
+    { id: 'contracts', label: `Contracts (${(scoped.contracts || []).length})`, icon: FileSignature },
+    { id: 'surveys', label: `Surveys (${(scoped.surveys || []).length})`, icon: ListChecks },
   ];
 
   if (!authReady) {
-    return <div className="admin-login"><p>Loading AgroSphere…</p></div>;
+    return <div className="admin-login"><p>Loading…</p></div>;
   }
 
   if (!auth) {
@@ -275,8 +298,8 @@ export default function App() {
     <div className="dash-layout">
       <aside className="sidebar">
         <div className="brand">
-          <h1>AgroSphere</h1>
-          <p>Web Analytics &amp; HQ Console</p>
+          <h1>Farm Office</h1>
+          <p>Main menu</p>
         </div>
 
         {navItems.map((item) => {
@@ -293,50 +316,73 @@ export default function App() {
           );
         })}
 
-        <div style={{ marginTop: 'auto', paddingTop: 16, borderTop: '1px solid rgba(255,255,255,0.15)' }}>
-          <div style={{ padding: '0 8px 12px', fontSize: 12, color: '#d1fae5' }}>
-            <strong style={{ display: 'block', color: 'white', fontSize: 13 }}>{auth.fullName}</strong>
+        <div className="side-foot">
+          <div className="side-who">
+            <strong>{auth.fullName}</strong>
             {ROLE_LABEL[auth.role] || auth.role}
             {auth.homeCity ? ` · ${auth.homeCity}` : ''}
           </div>
-          <button className="nav-btn" type="button" onClick={() => { setShowPassword((open) => !open); setTab('overview'); }}>
-            Change password
-          </button>
-          <button className="nav-btn" type="button" onClick={signOut}>
-            <LogOut size={18} /> Sign out
-          </button>
-          <a
-            href={`${API_URL}/download/latest.apk`}
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: 10,
-              background: '#245c3c',
-              color: '#d1fae5',
-              padding: '11px 12px',
-              borderRadius: 10,
-              textDecoration: 'none',
-              fontSize: 13,
-              fontWeight: 700,
-            }}
-          >
-            <Download size={17} />
-            <div>
-              <div>Download Field App</div>
-              <div style={{ fontSize: 11, fontWeight: 500, color: '#a7f3d0' }}>
-                {latestApp ? `Latest: v${latestApp.version} (.apk)` : 'PWA / Latest Build'}
-              </div>
-            </div>
-          </a>
+          <div className="corner-menu">
+            <button className="dots-btn" type="button" aria-label="Menu" onClick={() => setCornerOpen((open) => !open)}>
+              <MoreVertical size={20} />
+            </button>
+            {cornerOpen && (
+              <>
+                <button className="corner-backdrop" type="button" aria-label="Close menu" onClick={() => setCornerOpen(false)} />
+                <div className="corner-panel">
+                  <button type="button" className="corner-item" onClick={() => { setTab('excel'); setCornerOpen(false); }}>
+                    <FileSpreadsheet size={16} /> Download Excel
+                  </button>
+                  <button type="button" className="corner-item" onClick={() => { setTab('import'); setCornerOpen(false); }}>
+                    <Upload size={16} /> Import Excel
+                  </button>
+                  <a className="corner-item" href={`${API_URL}/download/latest.apk`} onClick={() => setCornerOpen(false)}>
+                    <Download size={16} /> Download app
+                    <small>{latestApp ? `v${latestApp.version}` : 'Latest'}</small>
+                  </a>
+                  {[
+                    ['products', 'Crop prices', DollarSign],
+                    ['inputs', 'Input list', Sprout],
+                    ...(auth.role === 'super_admin' ? [['wards', 'Locations', MapPin]] : []),
+                    ['training', 'Training files', GraduationCap],
+                    ['surveys', 'Surveys', ListChecks],
+                    ['certifications', 'Certifications', Award],
+                    ['agents', 'Field staff', Smartphone],
+                    ['processed', 'Processed goods', Package],
+                    ['releases', 'Phone app files', Download],
+                  ].map(([id, label, Icon]) => (
+                    <button
+                      key={id}
+                      type="button"
+                      className="corner-item"
+                      onClick={() => {
+                        setSetupSection(id);
+                        setTab('console');
+                        setCornerOpen(false);
+                      }}
+                    >
+                      <Icon size={16} /> {label}
+                    </button>
+                  ))}
+                  <button type="button" className="corner-item" onClick={() => { setShowPassword(true); setTab('overview'); setCornerOpen(false); }}>
+                    Change password
+                  </button>
+                  <button type="button" className="corner-item danger" onClick={signOut}>
+                    <LogOut size={16} /> Log out
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
         </div>
       </aside>
 
       <main className="main-panel">
         <div className="topbar">
           <div>
-            <h2>Field Operations Dashboard</h2>
-            <p style={{ fontSize: 13, color: '#6b7280' }}>
-              {selectedCity === 'ALL' ? 'All Districts' : `${selectedCity} District`} • {selectedProduct === 'ALL' ? 'All products' : selectedProduct} • Auto-synced from Field Apps
+            <h2>Operations</h2>
+            <p className="topbar-sub">
+              {selectedCity === 'ALL' ? 'All districts' : selectedCity} · {selectedProduct === 'ALL' ? 'All crops' : selectedProduct} · Updated from field phones
             </p>
           </div>
 
@@ -365,13 +411,13 @@ export default function App() {
             </select>
 
             <span className="live-badge">
-              {connError ? 'Disconnected' : `Live Sync ${lastUpdated ? `• ${lastUpdated}` : ''}`}
+              {connError ? 'Offline' : `Live${lastUpdated ? ` · ${lastUpdated}` : ''}`}
             </span>
 
             <div className="search-box">
               <Search size={16} color="#6b7280" />
               <input
-                placeholder="Search name, code, crop..."
+                placeholder="Find a name, code, or crop"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
               />
@@ -396,9 +442,9 @@ export default function App() {
           </div>
         )}
 
-        <ExcelExportBar tab={tab} data={scoped} selectedCity={selectedCity} />
+        {tab === 'excel' && <ExcelExportBar tab="buying" data={scoped} selectedCity={selectedCity} />}
 
-        <TabKpis tab={tab} data={scoped} />
+        {tab !== 'excel' && <TabKpis tab={tab} data={scoped} />}
 
         {tab === 'overview' && <OverviewSection data={scoped} city={selectedCity} />}
         {tab === 'users' && (
@@ -408,10 +454,7 @@ export default function App() {
           <HQSetupConsole
             actorRole={auth.role}
             config={config}
-            floats={data.buyerFloats || []}
-            purchases={scoped.purchases}
-            cities={data.cities || []}
-            city={selectedCity}
+            openSection={setupSection}
             onUpdated={() => {
               fetchConfig();
               fetchDashboard(selectedCity);
@@ -439,7 +482,8 @@ export default function App() {
         {tab === 'mapping' && <MappingTable mappings={mappingsFiltered} search={search} city={selectedCity} />}
         {tab === 'training' && <TrainingTable trainings={trainingsFiltered} search={search} city={selectedCity} />}
         {tab === 'activities' && <FieldActivitiesTable activities={activitiesFiltered} search={search} city={selectedCity} />}
-        {tab === 'aggregation' && <AggregationPanel data={scoped} search={search} city={selectedCity} />}
+        {tab === 'contracts' && <ContractsTable contracts={contractsFiltered} search={search} city={selectedCity} />}
+        {tab === 'surveys' && <SurveysTable surveys={surveysFiltered} search={search} city={selectedCity} />}
       </main>
     </div>
   );

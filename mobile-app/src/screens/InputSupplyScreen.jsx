@@ -1,13 +1,12 @@
 import { useEffect, useState } from 'react';
-import { History } from 'lucide-react';
 import { db } from '../db';
 import { API_URL } from '../sync';
 import { makeUuid } from '../utils';
 import FarmerCodeField from '../components/FarmerCodeField';
 import MobilePager, { pageOf } from '../components/MobilePager';
 
-export default function InputSupplyScreen({ agent, farmers, inputCatalog = [], onSaved }) {
-  const [viewMode, setViewMode] = useState('form');
+export default function InputSupplyScreen({ agent, farmers, inputCatalog = [], onSaved, openHistory = false }) {
+  const [viewMode, setViewMode] = useState(openHistory ? 'history' : 'form');
   const [historyList, setHistoryList] = useState([]);
   const [histPage, setHistPage] = useState(1);
 
@@ -96,11 +95,11 @@ export default function InputSupplyScreen({ agent, farmers, inputCatalog = [], o
     return (
       <div>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
-          <h2 className="page-title" style={{ marginBottom: 0 }}>Input History ({historyList.length})</h2>
+          <h2 className="page-title" style={{ marginBottom: 0 }}>Input history ({historyList.length})</h2>
           <button
             type="button"
             onClick={() => setViewMode('form')}
-            style={{ border: '1px solid #245c3c', background: '#ecfdf5', color: '#14452b', padding: '7px 12px', borderRadius: 999, fontSize: 12, fontWeight: 700, cursor: 'pointer' }}
+            style={{ border: '1px solid #6e7330', background: '#f7f8f2', color: '#14110e', padding: '7px 12px', borderRadius: 0, fontSize: 12, fontWeight: 700, cursor: 'pointer' }}
           >
             + Issue Input
           </button>
@@ -108,10 +107,10 @@ export default function InputSupplyScreen({ agent, farmers, inputCatalog = [], o
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
           {pageRows.map((i, idx) => (
-            <div key={i.client_uuid || i.id || idx} style={{ background: 'white', borderRadius: 12, padding: 14, border: '1px solid #e5e7eb' }}>
+            <div key={i.client_uuid || i.id || idx} style={{ background: 'white', borderRadius: 0, padding: 14, border: '1px solid #e5e7eb' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                 <strong style={{ fontSize: 15 }}>{i.input_name}</strong>
-                <span style={{ fontSize: 11, fontWeight: 700, padding: '3px 8px', borderRadius: 999, background: i.syncStatus === 'pending' ? '#fef3c7' : '#d1fae5', color: i.syncStatus === 'pending' ? '#92400e' : '#065f46' }}>
+                <span style={{ fontSize: 11, fontWeight: 700, padding: '3px 8px', borderRadius: 0, background: i.syncStatus === 'pending' ? '#fef3c7' : '#e8ead4', color: i.syncStatus === 'pending' ? '#92400e' : '#3e4216' }}>
                   {i.syncStatus === 'pending' ? '⏳ Pending' : '✅ Synced'}
                 </span>
               </div>
@@ -134,9 +133,9 @@ export default function InputSupplyScreen({ agent, farmers, inputCatalog = [], o
   if (savedCard) {
     return (
       <div>
-        <h2 className="page-title">Input Supply</h2>
+        <h2 className="page-title">Give inputs</h2>
         <div className="success-card">
-          <h3>✅ Input Supply Recorded!</h3>
+          <h3>Inputs saved</h3>
           <p style={{ color: '#374151', fontSize: 15 }}>
             Issued <strong>{savedCard.quantity} {savedCard.unit}</strong> of <strong>{savedCard.inputName}</strong>
           </p>
@@ -149,16 +148,7 @@ export default function InputSupplyScreen({ agent, farmers, inputCatalog = [], o
 
   return (
     <form onSubmit={handleSave}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
-        <h2 className="page-title" style={{ marginBottom: 0 }}>Input Supply</h2>
-        <button
-          type="button"
-          onClick={() => { loadHistory(); setHistPage(1); setViewMode('history'); }}
-          style={{ display: 'inline-flex', alignItems: 'center', gap: 5, border: '1px solid #1d63b8', background: '#eff6ff', color: '#1d63b8', padding: '7px 12px', borderRadius: 999, fontSize: 12, fontWeight: 700, cursor: 'pointer' }}
-        >
-          <History size={14} /> History ({historyList.length})
-        </button>
-      </div>
+      <h2 className="page-title">Give inputs</h2>
 
       <FarmerCodeField farmers={farmers} city={agent.city} value={farmerCode} onChange={setFarmerCode} />
       <div className="form-group">
@@ -184,7 +174,7 @@ export default function InputSupplyScreen({ agent, farmers, inputCatalog = [], o
       <div className="form-group"><label>Date Given</label><input className="form-input" type="date" value={suppliedAt} onChange={(e) => setSuppliedAt(e.target.value)} /></div>
       <div className="form-group"><label>Notes (Optional)</label><textarea className="form-textarea" rows={2} placeholder="Any remarks..." value={notes} onChange={(e) => setNotes(e.target.value)} /></div>
 
-      <button type="submit" className="btn-primary">Save Input Supply</button>
+      <button type="submit" className="btn-primary">Save inputs</button>
     </form>
   );
 }

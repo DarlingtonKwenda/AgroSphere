@@ -24,3 +24,7 @@ db.version(4).stores({
 db.version(5).stores({
   field_activities: '++id, client_uuid, farmer_code, city, syncStatus',
 });
+
+db.version(6).stores({
+  contracts: '++id, client_uuid, farmer_code, city, syncStatus',
+});

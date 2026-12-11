@@ -21,7 +21,6 @@ export function placeSnapshot(config = {}) {
     extractions: config.extractions || [],
     dispatches: config.dispatches || [],
     stockPurchases: config.stockPurchases || [],
-    buyerFloats: config.buyerFloats || [],
   };
 }
 
@@ -40,6 +39,8 @@ export async function saveDirectory(incoming, city) {
     processingCenters: incoming?.processingCenters?.length ? incoming.processingCenters : (prev?.processingCenters || []),
     inputCatalog: incoming?.inputCatalog?.length ? incoming.inputCatalog : (prev?.inputCatalog || []),
     trainings: incoming?.trainings?.length ? incoming.trainings : (prev?.trainings || []),
+    surveyTemplates: incoming?.surveyTemplates?.length ? incoming.surveyTemplates : (prev?.surveyTemplates || []),
+    certifications: incoming?.certifications?.length ? incoming.certifications : (prev?.certifications || []),
     byPlace,
     savedAt: new Date().toISOString(),
   };
@@ -47,7 +48,7 @@ export async function saveDirectory(incoming, city) {
   return next;
 }
 
-export function matchOfflineLogin(directory, { username, password, city }) {
+export function matchOfflineLogin(directory, { username, password }) {
   if (!directory?.agents?.length) {
     return {
       ok: false,
@@ -60,11 +61,13 @@ export function matchOfflineLogin(directory, { username, password, city }) {
   if (!agent) {
     return { ok: false, message: 'That name and PIN do not match a field login saved on this phone.' };
   }
-  const asked = String(city || '').trim().toLowerCase();
-  const place = (directory.places || []).find((row) => String(row.city || '').trim().toLowerCase() === asked);
-  if (!place) {
-    return { ok: false, message: 'That place is not saved on this phone yet. Connect once to refresh the list.' };
+  const cityName = String(agent.city || '').trim();
+  if (!cityName) {
+    return { ok: false, message: 'This login has no district yet. Ask the office to set the district, then sign in once with a signal.' };
   }
+  const asked = cityName.toLowerCase();
+  const place = (directory.places || []).find((row) => String(row.city || '').trim().toLowerCase() === asked)
+    || { city: cityName, province: agent.province || '', kind: isFinalHubName(cityName) ? 'final_hub' : 'district' };
   const hub = place.kind === 'final_hub' || isFinalHubName(place.city);
   const snap = directory.byPlace?.[place.city] || {};
   const wards = snap.wards?.length
@@ -92,11 +95,12 @@ export function matchOfflineLogin(directory, { username, password, city }) {
         processingCenters: directory.processingCenters || [],
         inputCatalog: directory.inputCatalog || [],
         trainings: directory.trainings || [],
+        surveyTemplates: directory.surveyTemplates || [],
+        certifications: directory.certifications || [],
         farmers: snap.farmers || [],
         bags: snap.bags || [],
         purchases: snap.purchases || [],
         stockPurchases: snap.stockPurchases || [],
-        buyerFloats: snap.buyerFloats || [],
         loadings: snap.loadings || [],
         offloads: snap.offloads || [],
         cleanings: snap.cleanings || [],
