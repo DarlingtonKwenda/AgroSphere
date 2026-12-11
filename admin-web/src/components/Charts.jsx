@@ -190,12 +190,25 @@ export default function OverviewSection({ data, city = '' }) {
   const typeColors = { Organic: '#6e7330', Inorganic: '#b06820', Both: '#e2b15c', 'Not set': '#c5c8a4' };
   const typeCounts = { Organic: 0, Inorganic: 0, Both: 0, 'Not set': 0 };
   const genderCounts = { Female: 0, Male: 0 };
+  const ageBands = [
+    { label: '0-18 years', value: 0, color: '#e2b15c' },
+    { label: '18-35 years', value: 0, color: '#6e7330' },
+    { label: '35-65 years', value: 0, color: '#b06820' },
+    { label: '65+ years', value: 0, color: '#3e4216' },
+  ];
+  let ageUnknown = 0;
   const wardFarmers = {};
   const certCounts = {};
   for (const farmer of farmers) {
     const type = typeColors[farmer.farmer_type] ? farmer.farmer_type : 'Not set';
     typeCounts[type] += 1;
     genderCounts[farmer.gender === 'Female' ? 'Female' : 'Male'] += 1;
+    const age = calculateAge(String(farmer.date_of_birth || ''));
+    if (age === null) ageUnknown += 1;
+    else if (age <= 18) ageBands[0].value += 1;
+    else if (age <= 35) ageBands[1].value += 1;
+    else if (age <= 65) ageBands[2].value += 1;
+    else ageBands[3].value += 1;
     const wardName = farmer.ward || 'No ward';
     wardFarmers[wardName] = (wardFarmers[wardName] || 0) + 1;
     let names = [];
@@ -247,6 +260,12 @@ export default function OverviewSection({ data, city = '' }) {
         <DonutChart title="Gender" segments={genderSegments} rule="gold-rule" />
       </div>
 
+      <VerticalBarChart
+        title="Age"
+        items={ageBands}
+        note={ageUnknown ? `${ageUnknown} farmers have no date of birth` : 'From date of birth'}
+      />
+
       <div className="charts-grid">
         <VerticalBarChart title="Farmers by ward" items={wardFarmerItems} note="Registered farmers in each ward" />
         <VerticalBarChart title="Crop bought" items={cropItems} note="Weight recorded at buying" rule="gold-rule" />
@@ -272,7 +291,7 @@ export default function OverviewSection({ data, city = '' }) {
               ))}
               {wardRows.length > 0 && (
                 <tr style={{ background: '#f7f8f2', fontWeight: 800 }}>
-                  <td>GRAND TOTAL ({wardRows.length} Wards)</td><td>-</td><td>{purchases.length}</td>
+                  <td>Grand total</td><td>-</td><td>{purchases.length}</td>
                   <td>{grandKg.toFixed(1)} kg</td><td>{(grandKg / 1000).toFixed(3)} tonnes</td><td>${grandUsd.toFixed(2)}</td>
                 </tr>
               )}

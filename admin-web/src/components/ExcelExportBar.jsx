@@ -9,11 +9,6 @@ export default function ExcelExportBar({ tab, data, selectedCity }) {
       : 'buying';
 
   const [dataset, setDataset] = useState(defaultDataset);
-  const [rangeMode, setRangeMode] = useState('all');
-  const todayStr = new Date().toISOString().slice(0, 10);
-  const twoDaysAgo = new Date(Date.now() - 2 * 86400000).toISOString().slice(0, 10);
-  const [fromDate, setFromDate] = useState(twoDaysAgo);
-  const [toDate, setToDate] = useState(todayStr);
 
   useEffect(() => {
     if (['farmers', 'inputs', 'buying', 'mapping', 'training', 'activities', 'surveys'].includes(tab)) {
@@ -28,12 +23,12 @@ export default function ExcelExportBar({ tab, data, selectedCity }) {
       dataset,
       data,
       cityFilter: selectedCity,
-      rangeMode,
-      fromDate,
-      toDate,
+      rangeMode: 'all',
+      fromDate: '',
+      toDate: '',
     });
     if (count === 0) {
-      alert('No records matched that selected date range (downloaded empty header sheet).');
+      alert('No records in that date range.');
     }
   };
 
@@ -67,24 +62,6 @@ export default function ExcelExportBar({ tab, data, selectedCity }) {
           <option value="activities">Field work</option>
           <option value="surveys">Surveys</option>
         </select>
-
-        <select className="city-select" value={rangeMode} onChange={(e) => setRangeMode(e.target.value)}>
-          <option value="all">Everything (All Time)</option>
-          <option value="today">Today Only</option>
-          <option value="week">Last 7 Days (Last Week)</option>
-          <option value="month">Last 30 Days</option>
-          <option value="year">Last Year (365 Days)</option>
-          <option value="custom">Custom Date Range...</option>
-        </select>
-
-        {rangeMode === 'custom' && (
-          <>
-            <span style={{ fontSize: 12, color: '#4b5563', fontWeight: 600 }}>From:</span>
-            <input type="date" className="inline-input" style={{ flex: 'none', width: 140 }} value={fromDate} onChange={(e) => setFromDate(e.target.value)} />
-            <span style={{ fontSize: 12, color: '#4b5563', fontWeight: 600 }}>To:</span>
-            <input type="date" className="inline-input" style={{ flex: 'none', width: 140 }} value={toDate} onChange={(e) => setToDate(e.target.value)} />
-          </>
-        )}
 
         <button type="button" className="btn-sm-green" onClick={handleDownload}>
           Download Excel

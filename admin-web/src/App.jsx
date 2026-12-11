@@ -28,6 +28,7 @@ import { api } from './api';
 import AdminLogin from './components/AdminLogin';
 import AdminUsers, { PasswordChange } from './components/AdminUsers';
 import ExcelExportBar from './components/ExcelExportBar';
+import { filterByDateRange, getRecordDateStr } from './utils/exportExcel';
 import ExcelImportPage from './components/ExcelImportPage';
 import TabKpis from './components/TabKpis';
 import OverviewSection from './components/Charts';
@@ -69,6 +70,13 @@ export default function App() {
   const [search, setSearch] = useState('');
   const [selectedCity, setSelectedCity] = useState('');
   const [selectedProduct, setSelectedProduct] = useState('ALL');
+  const [rangeMode, setRangeMode] = useState('all');
+  const [fromDate, setFromDate] = useState(() => {
+    const start = new Date();
+    start.setDate(start.getDate() - 7);
+    return getRecordDateStr(start);
+  });
+  const [toDate, setToDate] = useState(() => getRecordDateStr(new Date()));
   const [lastUpdated, setLastUpdated] = useState('');
   const [connError, setConnError] = useState('');
 
@@ -219,22 +227,26 @@ export default function App() {
   const linkedToCrop = (rows) => (selectedProduct === 'ALL'
     ? rows
     : rows.filter((row) => sameProduct(row) || (row.farmer_code && cropFarmers.has(row.farmer_code))));
+  const byDate = (rows, pickDate) => filterByDateRange(rows, pickDate, rangeMode, fromDate, toDate);
   const scoped = {
     ...data,
-    farmers: selectedProduct === 'ALL' ? (data.farmers || []) : (data.farmers || []).filter((row) => cropFarmers.has(row.farmer_code)),
-    purchases: scopedPurchases,
-    bags: (data.bags || []).filter(sameProduct),
-    inputSupplies: linkedToCrop(data.inputSupplies || []),
-    mappings: linkedToCrop(data.mappings || []),
-    trainings: linkedToCrop(data.trainings || []),
-    fieldActivities: linkedToCrop(data.fieldActivities || []),
-    contracts: linkedToCrop(data.contracts || []),
-    surveys: linkedToCrop(data.surveys || []),
-    loadings: (data.loadings || []).filter(sameProduct),
-    offloads: (data.offloads || []).filter(sameProduct),
-    cleanings: (data.cleanings || []).filter(sameProduct),
-    extractions: (data.extractions || []).filter(sameProduct),
-    dispatches: (data.dispatches || []).filter(sameProduct),
+    farmers: byDate(
+      selectedProduct === 'ALL' ? (data.farmers || []) : (data.farmers || []).filter((row) => cropFarmers.has(row.farmer_code)),
+      (row) => row.created_at,
+    ),
+    purchases: byDate(scopedPurchases, (row) => row.purchased_at || row.created_at),
+    bags: byDate((data.bags || []).filter(sameProduct), (row) => row.created_at),
+    inputSupplies: byDate(linkedToCrop(data.inputSupplies || []), (row) => row.supplied_at || row.created_at),
+    mappings: byDate(linkedToCrop(data.mappings || []), (row) => row.created_at),
+    trainings: byDate(linkedToCrop(data.trainings || []), (row) => row.training_date || row.created_at),
+    fieldActivities: byDate(linkedToCrop(data.fieldActivities || []), (row) => row.activity_date || row.created_at),
+    contracts: byDate(linkedToCrop(data.contracts || []), (row) => row.signed_at || row.created_at),
+    surveys: byDate(linkedToCrop(data.surveys || []), (row) => row.created_at),
+    loadings: byDate((data.loadings || []).filter(sameProduct), (row) => row.loaded_at || row.created_at),
+    offloads: byDate((data.offloads || []).filter(sameProduct), (row) => row.created_at),
+    cleanings: byDate((data.cleanings || []).filter(sameProduct), (row) => row.cleaned_at || row.created_at),
+    extractions: byDate((data.extractions || []).filter(sameProduct), (row) => row.processed_at || row.created_at),
+    dispatches: byDate((data.dispatches || []).filter(sameProduct), (row) => row.dispatched_at || row.created_at),
     cashPurchases: data.purchases || [],
   };
   scoped.analytics = {
@@ -272,17 +284,21 @@ export default function App() {
 
   const districtOptions = [...new Set(data.cities || [])].filter(Boolean).sort((a, b) => a.localeCompare(b));
 
+  const rangeLabel = rangeMode === 'custom'
+    ? `${fromDate || '…'} to ${toDate || '…'}`
+    : { all: 'All dates', today: 'Today', week: 'This week', month: 'This month', year: 'This year' }[rangeMode] || 'All dates';
+
   const navItems = [
     ...(auth?.role === 'admin' ? [] : [{ id: 'users', label: 'Staff', icon: Shield }]),
     { id: 'overview', label: 'Dashboard', icon: LayoutDashboard },
-    { id: 'farmers', label: `Farmer records (${scoped.farmers.length})`, icon: Users },
-    { id: 'inputs', label: `Inputs given (${scoped.inputSupplies.length})`, icon: Sprout },
-    { id: 'buying', label: `Crop buying (${scoped.purchases.length})`, icon: ShoppingCart },
-    { id: 'mapping', label: `Farm maps (${scoped.mappings.length})`, icon: MapIcon },
-    { id: 'training', label: `Training (${scoped.trainings.length})`, icon: GraduationCap },
-    { id: 'activities', label: `Field work (${scoped.fieldActivities.length})`, icon: ClipboardList },
-    { id: 'contracts', label: `Contracts (${(scoped.contracts || []).length})`, icon: FileSignature },
-    { id: 'surveys', label: `Surveys (${(scoped.surveys || []).length})`, icon: ListChecks },
+    { id: 'farmers', label: 'Farmer records', icon: Users },
+    { id: 'inputs', label: 'Inputs given', icon: Sprout },
+    { id: 'buying', label: 'Crop buying', icon: ShoppingCart },
+    { id: 'mapping', label: 'Farm maps', icon: MapIcon },
+    { id: 'training', label: 'Training', icon: GraduationCap },
+    { id: 'activities', label: 'Field work', icon: ClipboardList },
+    { id: 'contracts', label: 'Contracts', icon: FileSignature },
+    { id: 'surveys', label: 'Surveys', icon: ListChecks },
   ];
 
   if (!authReady) {
@@ -381,7 +397,7 @@ export default function App() {
           <div>
             <h2>Operations</h2>
             <p className="topbar-sub">
-              {selectedCity === 'ALL' ? 'All districts' : selectedCity} · {selectedProduct === 'ALL' ? 'All crops' : selectedProduct} · Updated from field phones
+              {selectedCity === 'ALL' ? 'All districts' : selectedCity} · {selectedProduct === 'ALL' ? 'All crops' : selectedProduct} · {rangeLabel}
             </p>
           </div>
 
@@ -408,6 +424,26 @@ export default function App() {
                 <option key={name} value={name}>{name}</option>
               ))}
             </select>
+
+            <select
+              className="city-select"
+              value={rangeMode}
+              onChange={(e) => setRangeMode(e.target.value)}
+              aria-label="Date range"
+            >
+              <option value="all">All dates</option>
+              <option value="today">Today</option>
+              <option value="week">This week</option>
+              <option value="month">This month</option>
+              <option value="year">This year</option>
+              <option value="custom">Custom range</option>
+            </select>
+            {rangeMode === 'custom' && (
+              <>
+                <input type="date" className="city-select" value={fromDate} onChange={(e) => setFromDate(e.target.value)} aria-label="From date" />
+                <input type="date" className="city-select" value={toDate} onChange={(e) => setToDate(e.target.value)} aria-label="To date" />
+              </>
+            )}
 
             <span className="live-badge">
               {connError ? 'Offline' : `Live${lastUpdated ? ` · ${lastUpdated}` : ''}`}

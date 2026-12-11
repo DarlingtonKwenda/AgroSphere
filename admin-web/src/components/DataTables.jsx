@@ -1,55 +1,29 @@
 import { useState } from 'react';
 import { parseJsonSafe } from '../config';
 import { api } from '../api';
-import { filterByDateRange, getRecordDateStr } from '../utils/exportExcel';
+import { getRecordDateStr } from '../utils/exportExcel';
 import FarmShapeModal from './FarmShapeModal';
 import ListPager, { usePagedRows } from './ListPager';
 
-function DateFilterControls({ rangeMode, setRangeMode, fromDate, setFromDate, toDate, setToDate }) {
-  return (
-    <>
-      <select className="city-select" value={rangeMode} onChange={(e) => setRangeMode(e.target.value)}>
-        <option value="all">All Dates</option>
-        <option value="today">Today</option>
-        <option value="week">Last 7 Days (Week)</option>
-        <option value="month">Last 30 Days (Month)</option>
-        <option value="year">Last Year (365 Days)</option>
-        <option value="custom">Custom Range...</option>
-      </select>
-      {rangeMode === 'custom' && (
-        <>
-          <input type="date" className="inline-input" style={{ flex: 'none', width: 138 }} value={fromDate} onChange={(e) => setFromDate(e.target.value)} />
-          <span style={{ fontSize: 12, color: '#6b7280' }}>to</span>
-          <input type="date" className="inline-input" style={{ flex: 'none', width: 138 }} value={toDate} onChange={(e) => setToDate(e.target.value)} />
-        </>
-      )}
-    </>
-  );
-}
-
 /* ================= 1. FARMERS TABLE ================= */
 export function FarmersTable({ farmers, farmerTotals, search = '', city = '' }) {
-  const [rangeMode, setRangeMode] = useState('all');
-  const [fromDate, setFromDate] = useState(new Date(Date.now() - 7 * 86400000).toISOString().slice(0, 10));
-  const [toDate, setToDate] = useState(new Date().toISOString().slice(0, 10));
   const [genderFilter, setGenderFilter] = useState('ALL');
   const [wardFilter, setWardFilter] = useState('ALL');
 
   const wards = [...new Set(farmers.map((f) => f.ward).filter(Boolean))];
 
-  const filtered = filterByDateRange(farmers, (f) => f.created_at, rangeMode, fromDate, toDate).filter((f) => {
+  const filtered = farmers.filter((f) => {
     if (genderFilter !== 'ALL' && (f.gender || 'Male') !== genderFilter) return false;
     if (wardFilter !== 'ALL' && f.ward !== wardFilter) return false;
     return true;
   });
-  const farmerPage = usePagedRows(filtered, `${city}|${search}|${rangeMode}|${fromDate}|${toDate}|${genderFilter}|${wardFilter}`);
+  const farmerPage = usePagedRows(filtered, `${city}|${search}|${genderFilter}|${wardFilter}`);
 
   return (
     <div className="card">
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10, marginBottom: 14 }}>
-        <h3 style={{ marginBottom: 0 }}>Registered Farmers ({filtered.length})</h3>
+        <h3 style={{ marginBottom: 0 }}>Farmer records</h3>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-          <DateFilterControls rangeMode={rangeMode} setRangeMode={setRangeMode} fromDate={fromDate} setFromDate={setFromDate} toDate={toDate} setToDate={setToDate} />
           <select className="city-select" value={genderFilter} onChange={(e) => setGenderFilter(e.target.value)}>
             <option value="ALL">All Genders</option><option value="Male">Male</option><option value="Female">Female</option>
           </select>
@@ -108,22 +82,19 @@ export function FarmersTable({ farmers, farmerTotals, search = '', city = '' }) 
 /* ================= 2. BUYING, WARD TOTALS & BAG TRACEABILITY ================= */
 export function BuyingTable({ purchases, bags = [], onRefresh, search = '', city = '' }) {
   const [traceQuery, setTraceQuery] = useState('');
-  const [rangeMode, setRangeMode] = useState('all');
-  const [fromDate, setFromDate] = useState(new Date(Date.now() - 7 * 86400000).toISOString().slice(0, 10));
-  const [toDate, setToDate] = useState(new Date().toISOString().slice(0, 10));
   const [cropFilter, setCropFilter] = useState('ALL');
   const [wardFilter, setWardFilter] = useState('ALL');
 
   const crops = [...new Set(purchases.map((p) => p.produce_name).filter(Boolean))];
   const wards = [...new Set(purchases.map((p) => p.ward).filter(Boolean))];
 
-  const filteredPurchases = filterByDateRange(purchases, (p) => p.purchased_at || p.created_at, rangeMode, fromDate, toDate).filter((p) => {
+  const filteredPurchases = purchases.filter((p) => {
     if (cropFilter !== 'ALL' && p.produce_name !== cropFilter) return false;
     if (wardFilter !== 'ALL' && p.ward !== wardFilter) return false;
     return true;
   });
 
-  const filteredBags = filterByDateRange(bags, (b) => b.created_at, rangeMode, fromDate, toDate).filter((b) => {
+  const filteredBags = bags.filter((b) => {
     if (cropFilter !== 'ALL' && b.produce_name !== cropFilter) return false;
     if (wardFilter !== 'ALL' && b.ward !== wardFilter) return false;
     return true;
@@ -158,7 +129,7 @@ export function BuyingTable({ purchases, bags = [], onRefresh, search = '', city
         (`${p.first_name || ''} ${p.surname || ''}`).toLowerCase().includes(q)
       )
     : [];
-  const buyingKey = `${city}|${search}|${rangeMode}|${fromDate}|${toDate}|${cropFilter}|${wardFilter}`;
+  const buyingKey = `${city}|${search}|${cropFilter}|${wardFilter}`;
   const wardPage = usePagedRows(wardRows, buyingKey);
   const traceBagPage = usePagedRows(matchedBags, `${buyingKey}|${q}`);
   const tracePurchasePage = usePagedRows(matchedPurchases, `${buyingKey}|${q}`);
@@ -188,7 +159,6 @@ export function BuyingTable({ purchases, bags = [], onRefresh, search = '', city
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10, marginBottom: 14 }}>
           <h3 style={{ marginBottom: 0 }}>📊 Total Buying per Ward (kg &amp; Tonnes)</h3>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-            <DateFilterControls rangeMode={rangeMode} setRangeMode={setRangeMode} fromDate={fromDate} setFromDate={setFromDate} toDate={toDate} setToDate={setToDate} />
             <select className="city-select" value={cropFilter} onChange={(e) => setCropFilter(e.target.value)}>
               <option value="ALL">All Crops</option>
               {crops.map((c) => <option key={c} value={c}>{c}</option>)}
@@ -216,7 +186,7 @@ export function BuyingTable({ purchases, bags = [], onRefresh, search = '', city
               ))}
               {wardRows.length > 0 && (
                 <tr style={{ background: '#f7f8f2', fontWeight: 800 }}>
-                  <td>GRAND TOTAL ({wardRows.length} Wards)</td><td>-</td><td>{filteredPurchases.length}</td>
+                  <td>Grand total</td><td>-</td><td>{filteredPurchases.length}</td>
                   <td>{grandKg.toFixed(1)} kg</td><td>{(grandKg / 1000).toFixed(3)} tonnes</td><td>${grandUsd.toFixed(2)}</td>
                 </tr>
               )}
@@ -287,7 +257,7 @@ export function BuyingTable({ purchases, bags = [], onRefresh, search = '', city
       </div>
 
       <div className="card">
-        <h3>Individual Bag Batch Codes ({filteredBags.length})</h3>
+        <h3>Bag codes</h3>
         <div className="table-wrap">
           <table>
             <thead>
@@ -314,7 +284,7 @@ export function BuyingTable({ purchases, bags = [], onRefresh, search = '', city
       </div>
 
       <div className="card">
-        <h3>Purchase Transactions ({filteredPurchases.length})</h3>
+        <h3>Purchases</h3>
         <div className="table-wrap">
           <table>
             <thead>
@@ -345,20 +315,14 @@ export function BuyingTable({ purchases, bags = [], onRefresh, search = '', city
 /* ================= 3. FARM MAPPING TABLE ================= */
 export function MappingTable({ mappings, search = '', city = '' }) {
   const [selectedMap, setSelectedMap] = useState(null);
-  const [rangeMode, setRangeMode] = useState('all');
-  const [fromDate, setFromDate] = useState(new Date(Date.now() - 7 * 86400000).toISOString().slice(0, 10));
-  const [toDate, setToDate] = useState(new Date().toISOString().slice(0, 10));
 
-  const filtered = filterByDateRange(mappings, (m) => m.created_at, rangeMode, fromDate, toDate);
-  const mappingPage = usePagedRows(filtered, `${city}|${search}|${rangeMode}|${fromDate}|${toDate}`);
+  const filtered = mappings;
+  const mappingPage = usePagedRows(filtered, `${city}|${search}`);
 
   return (
     <div className="card">
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10, marginBottom: 14 }}>
-        <h3 style={{ marginBottom: 0 }}>GPS Farm Boundaries ({filtered.length})</h3>
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-          <DateFilterControls rangeMode={rangeMode} setRangeMode={setRangeMode} fromDate={fromDate} setFromDate={setFromDate} toDate={toDate} setToDate={setToDate} />
-        </div>
+        <h3 style={{ marginBottom: 0 }}>Farm maps</h3>
       </div>
 
       <div className="table-wrap">
@@ -394,22 +358,17 @@ export function MappingTable({ mappings, search = '', city = '' }) {
 
 /* ================= 4. TRAINING TABLE ================= */
 export function TrainingTable({ trainings, search = '', city = '' }) {
-  const [rangeMode, setRangeMode] = useState('all');
-  const [fromDate, setFromDate] = useState(new Date(Date.now() - 7 * 86400000).toISOString().slice(0, 10));
-  const [toDate, setToDate] = useState(new Date().toISOString().slice(0, 10));
   const [topicFilter, setTopicFilter] = useState('ALL');
 
   const topics = [...new Set(trainings.map((t) => t.topic).filter(Boolean))];
-  const filtered = filterByDateRange(trainings, (t) => t.training_date || t.created_at, rangeMode, fromDate, toDate)
-    .filter((t) => topicFilter === 'ALL' || t.topic === topicFilter);
-  const trainingPage = usePagedRows(filtered, `${city}|${search}|${rangeMode}|${fromDate}|${toDate}|${topicFilter}`);
+  const filtered = trainings.filter((t) => topicFilter === 'ALL' || t.topic === topicFilter);
+  const trainingPage = usePagedRows(filtered, `${city}|${search}|${topicFilter}`);
 
   return (
     <div className="card">
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10, marginBottom: 14 }}>
-        <h3 style={{ marginBottom: 0 }}>Farmer Training Sessions ({filtered.length})</h3>
+        <h3 style={{ marginBottom: 0 }}>Training</h3>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-          <DateFilterControls rangeMode={rangeMode} setRangeMode={setRangeMode} fromDate={fromDate} setFromDate={setFromDate} toDate={toDate} setToDate={setToDate} />
           <select className="city-select" value={topicFilter} onChange={(e) => setTopicFilter(e.target.value)}>
             <option value="ALL">All Training Topics</option>
             {topics.map((tp) => <option key={tp} value={tp}>{tp}</option>)}
@@ -442,22 +401,17 @@ export function TrainingTable({ trainings, search = '', city = '' }) {
 }
 
 export function FieldActivitiesTable({ activities, search = '', city = '' }) {
-  const [rangeMode, setRangeMode] = useState('all');
-  const [fromDate, setFromDate] = useState(new Date(Date.now() - 7 * 86400000).toISOString().slice(0, 10));
-  const [toDate, setToDate] = useState(new Date().toISOString().slice(0, 10));
   const [activityFilter, setActivityFilter] = useState('ALL');
 
   const names = [...new Set(activities.map((row) => row.activity_name).filter(Boolean))];
-  const filtered = filterByDateRange(activities, (row) => row.activity_date || row.created_at, rangeMode, fromDate, toDate)
-    .filter((row) => activityFilter === 'ALL' || row.activity_name === activityFilter);
-  const activityPage = usePagedRows(filtered, `${city}|${search}|${rangeMode}|${fromDate}|${toDate}|${activityFilter}`);
+  const filtered = activities.filter((row) => activityFilter === 'ALL' || row.activity_name === activityFilter);
+  const activityPage = usePagedRows(filtered, `${city}|${search}|${activityFilter}`);
 
   return (
     <div className="card">
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10, marginBottom: 14 }}>
-        <h3 style={{ marginBottom: 0 }}>Field activities ({filtered.length})</h3>
+        <h3 style={{ marginBottom: 0 }}>Field work</h3>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-          <DateFilterControls rangeMode={rangeMode} setRangeMode={setRangeMode} fromDate={fromDate} setFromDate={setFromDate} toDate={toDate} setToDate={setToDate} />
           <select className="city-select" value={activityFilter} onChange={(event) => setActivityFilter(event.target.value)}>
             <option value="ALL">All activities</option>
             {names.map((name) => <option key={name} value={name}>{name}</option>)}
@@ -498,14 +452,11 @@ export function FieldActivitiesTable({ activities, search = '', city = '' }) {
 
 /* ================= 5. PROCESSING & PACKAGING TABLE ================= */
 export function ProcessingTable({ processing, search = '', city = '' }) {
-  const [rangeMode, setRangeMode] = useState('all');
-  const [fromDate, setFromDate] = useState(new Date(Date.now() - 7 * 86400000).toISOString().slice(0, 10));
-  const [toDate, setToDate] = useState(new Date().toISOString().slice(0, 10));
   const [centerFilter, setCenterFilter] = useState('ALL');
   const [qualityFilter, setQualityFilter] = useState('ALL');
 
   const centers = [...new Set(processing.map((p) => p.processing_center || 'Central Processing Center'))];
-  const filtered = filterByDateRange(processing, (p) => p.updated_at || p.created_at, rangeMode, fromDate, toDate).filter((pr) => {
+  const filtered = processing.filter((pr) => {
     const center = pr.processing_center || 'Central Processing Center';
     if (centerFilter !== 'ALL' && center !== centerFilter) return false;
     if (qualityFilter === 'Error' && pr.bag_status !== 'Error') return false;
@@ -523,7 +474,7 @@ export function ProcessingTable({ processing, search = '', city = '' }) {
     centerStats[center].outputQty += Number(pr.package_weight_kg || 0);
   }
   const centerRows = Object.values(centerStats);
-  const processingKey = `${city}|${search}|${rangeMode}|${fromDate}|${toDate}|${centerFilter}|${qualityFilter}`;
+  const processingKey = `${city}|${search}|${centerFilter}|${qualityFilter}`;
   const centerPage = usePagedRows(centerRows, processingKey);
   const batchPage = usePagedRows(filtered, processingKey);
 
@@ -533,7 +484,6 @@ export function ProcessingTable({ processing, search = '', city = '' }) {
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10, marginBottom: 14 }}>
           <h3 style={{ marginBottom: 0 }}>Output by Processing Center</h3>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-            <DateFilterControls rangeMode={rangeMode} setRangeMode={setRangeMode} fromDate={fromDate} setFromDate={setFromDate} toDate={toDate} setToDate={setToDate} />
             <select className="city-select" value={centerFilter} onChange={(e) => setCenterFilter(e.target.value)}>
               <option value="ALL">All Centers</option>
               {centers.map((c) => <option key={c} value={c}>{c}</option>)}
@@ -563,7 +513,7 @@ export function ProcessingTable({ processing, search = '', city = '' }) {
       </div>
 
       <div className="card">
-        <h3>Processing &amp; Packaging Pipeline ({filtered.length})</h3>
+        <h3>Processing and packaging</h3>
         <div className="table-wrap">
           <table>
             <thead>
@@ -599,9 +549,6 @@ export function ProcessingTable({ processing, search = '', city = '' }) {
 
 /* ================= 6. INPUT SUPPLY TABLE ================= */
 export function InputSupplyTable({ inputSupplies = [], search = '', city = '' }) {
-  const [rangeMode, setRangeMode] = useState('all');
-  const [fromDate, setFromDate] = useState(new Date(Date.now() - 7 * 86400000).toISOString().slice(0, 10));
-  const [toDate, setToDate] = useState(new Date().toISOString().slice(0, 10));
   const [inputFilter, setInputFilter] = useState('ALL');
   const [wardFilter, setWardFilter] = useState('ALL');
   const [termsFilter, setTermsFilter] = useState('ALL');
@@ -609,7 +556,7 @@ export function InputSupplyTable({ inputSupplies = [], search = '', city = '' })
   const inputItems = [...new Set(inputSupplies.map((i) => i.input_name).filter(Boolean))];
   const wards = [...new Set(inputSupplies.map((i) => i.ward).filter(Boolean))];
 
-  const filtered = filterByDateRange(inputSupplies, (i) => i.supplied_at || i.created_at, rangeMode, fromDate, toDate).filter((i) => {
+  const filtered = inputSupplies.filter((i) => {
     if (inputFilter !== 'ALL' && i.input_name !== inputFilter) return false;
     if (wardFilter !== 'ALL' && i.ward !== wardFilter) return false;
     if (termsFilter !== 'ALL' && (i.supply_type || 'Grant') !== termsFilter) return false;
@@ -625,7 +572,7 @@ export function InputSupplyTable({ inputSupplies = [], search = '', city = '' })
     itemSummaryMap[key].count += 1;
   }
   const summaryRows = Object.values(itemSummaryMap);
-  const inputKey = `${city}|${search}|${rangeMode}|${fromDate}|${toDate}|${inputFilter}|${wardFilter}|${termsFilter}`;
+  const inputKey = `${city}|${search}|${inputFilter}|${wardFilter}|${termsFilter}`;
   const summaryPage = usePagedRows(summaryRows, inputKey);
   const supplyPage = usePagedRows(filtered, inputKey);
 
@@ -635,7 +582,6 @@ export function InputSupplyTable({ inputSupplies = [], search = '', city = '' })
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10, marginBottom: 14 }}>
           <h3 style={{ marginBottom: 0 }}>🌱 Total Inputs Distributed by Product</h3>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-            <DateFilterControls rangeMode={rangeMode} setRangeMode={setRangeMode} fromDate={fromDate} setFromDate={setFromDate} toDate={toDate} setToDate={setToDate} />
             <select className="city-select" value={inputFilter} onChange={(e) => setInputFilter(e.target.value)}>
               <option value="ALL">All Inputs</option>
               {inputItems.map((nm) => <option key={nm} value={nm}>{nm}</option>)}
@@ -669,7 +615,7 @@ export function InputSupplyTable({ inputSupplies = [], search = '', city = '' })
       </div>
 
       <div className="card">
-        <h3>Farmer Input Supply Log ({filtered.length})</h3>
+        <h3>Inputs given</h3>
         <div className="table-wrap">
           <table>
             <thead><tr><th>Date</th><th>Farmer Code</th><th>Farmer Name</th><th>City &amp; Ward</th><th>Input Item</th><th>Amount Given</th><th>Value ($)</th><th>Terms</th><th>Notes</th></tr></thead>
@@ -701,7 +647,7 @@ export function SurveysTable({ surveys, search = '', city = '' }) {
   const page = usePagedRows(surveys, `${city}|${search}`);
   return (
     <div className="card">
-      <h3>Survey answers ({surveys.length})</h3>
+      <h3>Survey answers</h3>
       <div className="table-wrap">
         <table>
           <thead>
@@ -793,7 +739,7 @@ export function ContractsTable({ contracts, search = '', city = '' }) {
 
   return (
     <div className="card">
-      <h3>Signed contracts ({contracts.length})</h3>
+      <h3>Signed contracts</h3>
       {error && <p style={{ color: '#8a4e12', fontWeight: 700 }}>{error}</p>}
       <div className="table-wrap">
         <table>

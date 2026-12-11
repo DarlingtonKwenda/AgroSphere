@@ -17,7 +17,7 @@ export function getRecordDateStr(val) {
 }
 
 export function filterByDateRange(rows, getDateField, rangeMode, fromDate, toDate) {
-  if (rangeMode === 'all') return rows;
+  if (!rangeMode || rangeMode === 'all') return rows;
 
   const now = new Date();
   const todayStr = getRecordDateStr(now);
@@ -27,22 +27,20 @@ export function filterByDateRange(rows, getDateField, rangeMode, fromDate, toDat
 
   if (rangeMode === 'today') {
     startStr = todayStr;
-    endStr = todayStr;
   } else if (rangeMode === 'week') {
-    const d = new Date(now);
-    d.setDate(d.getDate() - 7);
+    const d = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const weekday = d.getDay();
+    d.setDate(d.getDate() - (weekday === 0 ? 6 : weekday - 1));
     startStr = getRecordDateStr(d);
   } else if (rangeMode === 'month') {
-    const d = new Date(now);
-    d.setDate(d.getDate() - 30);
-    startStr = getRecordDateStr(d);
+    startStr = getRecordDateStr(new Date(now.getFullYear(), now.getMonth(), 1));
   } else if (rangeMode === 'year') {
-    const d = new Date(now);
-    d.setDate(d.getDate() - 365);
-    startStr = getRecordDateStr(d);
+    startStr = getRecordDateStr(new Date(now.getFullYear(), 0, 1));
   } else if (rangeMode === 'custom') {
     startStr = fromDate || '1900-01-01';
     endStr = toDate || '2999-12-31';
+  } else {
+    return rows;
   }
 
   return rows.filter((row) => {
