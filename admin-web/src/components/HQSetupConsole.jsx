@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import * as XLSX from 'xlsx';
 import {
   Trash2,
   Pencil,
@@ -17,6 +18,7 @@ import {
 } from 'lucide-react';
 import { API_URL } from '../config';
 import { api } from '../api';
+import { parseSurveySheet } from '../utils/surveyExcel';
 import ListPager, { usePagedRows } from './ListPager';
 
 export default function HQSetupConsole({
@@ -192,6 +194,55 @@ export default function HQSetupConsole({
     if (ok) {
       setSurveyTitle('');
       setSurveyQuestions('');
+    }
+  };
+
+  const downloadSurveySample = () => {
+    const rows = [
+      ['Survey', 'Question', 'Choices'],
+      ['Crop check', 'How is the crop?', 'Good, Average, Poor'],
+      ['Crop check', 'Any pests seen?', 'Yes, No'],
+    ];
+    const book = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet(rows), 'Survey');
+    XLSX.writeFile(book, 'Survey-questions.xlsx');
+  };
+
+  const uploadSurveyFile = async (event) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    try {
+      const book = XLSX.read(await file.arrayBuffer(), { type: 'array' });
+      const sheet = book.Sheets[book.SheetNames[0]];
+      if (!sheet) {
+        alert('That file has no sheet to read.');
+        return;
+      }
+      const rows = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: '', raw: false });
+      const fallback = surveyTitle.trim() || file.name.replace(/\.(xlsx|xls|csv)$/i, '').trim();
+      const surveys = parseSurveySheet(rows, fallback);
+      if (!surveys.length) {
+        alert('No questions were found. Put each question in the first column, and the choices in the second.');
+        return;
+      }
+      for (const survey of surveys) {
+        const res = await api('/api/admin/surveys', { method: 'POST', body: JSON.stringify(survey) });
+        const json = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          alert(`Error: ${json.error || res.statusText}`);
+          return;
+        }
+      }
+      setSurveyTitle('');
+      showSuccess(
+        surveys.length === 1
+          ? `Saved "${surveys[0].title}". It will show on the phone when the phone is online.`
+          : `Saved ${surveys.length} surveys. They will show on the phone when the phone is online.`
+      );
+      onUpdated();
+    } catch {
+      alert('Could not read that Excel file.');
     }
   };
 
@@ -518,8 +569,15 @@ export default function HQSetupConsole({
         <div className="card">
           <h3>Survey questions</h3>
           <p style={{ fontSize: 13, color: '#4b5563', marginBottom: 12 }}>
-            One question on each line. To give choices, add a colon and separate the choices with commas. Example: How is the crop?: Good, Average, Poor
+            Upload an Excel or CSV file, or type the questions below. In the file, put the question in one column and the choices in the next, separated by commas. Add a Survey column when the file has more than one survey. The phone shows the questions the next time it is online.
           </p>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', marginBottom: 14 }}>
+            <button className="btn-sm-green" type="button" onClick={downloadSurveySample} style={{ background: '#fffaf0', color: '#14110e' }}>Download sample</button>
+            <label className="btn-sm-green" style={{ cursor: 'pointer' }}>
+              Upload Excel
+              <input type="file" accept=".xlsx,.xls,.csv" style={{ display: 'none' }} onChange={uploadSurveyFile} />
+            </label>
+          </div>
           <form onSubmit={addSurvey} style={{ marginBottom: 18 }}>
             <input className="inline-input" style={{ width: '100%', marginBottom: 8 }} placeholder="Survey name" value={surveyTitle} onChange={(e) => setSurveyTitle(e.target.value)} />
             <textarea className="inline-input" style={{ width: '100%', marginBottom: 8 }} rows={6} placeholder={'How is the crop?: Good, Average, Poor\nAny pests seen?'} value={surveyQuestions} onChange={(e) => setSurveyQuestions(e.target.value)} />

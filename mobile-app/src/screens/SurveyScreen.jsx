@@ -38,6 +38,13 @@ export default function SurveyScreen({ agent, farmers, surveyTemplates = [], onS
     loadHistory();
   }, [agent.city, viewMode]);
 
+  useEffect(() => {
+    if (selectedTitle && surveyTemplates.some((item) => item.title === selectedTitle)) return;
+    if (!selectedTitle && surveyTemplates.length === 1) {
+      setSelectedTitle(surveyTemplates[0].title);
+    }
+  }, [surveyTemplates, selectedTitle]);
+
   const activeTemplate = surveyTemplates.find((t) => t.title === selectedTitle);
   const questions = activeTemplate ? parseQuestions(activeTemplate.questions) : [];
 
