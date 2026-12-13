@@ -67,6 +67,7 @@ export default function MappingScreen({ agent, farmers, onSaved, openHistory = f
   const [accuracy, setAccuracy] = useState(null);
   const [lastTick, setLastTick] = useState('');
   const [walking, setWalking] = useState(false);
+  const [locating, setLocating] = useState(false);
   const [closed, setClosed] = useState(false);
   const [gpsWarning, setGpsWarning] = useState('');
   const [statusMsg, setStatusMsg] = useState('Stand at your starting point and tap Start Walk.');
@@ -169,9 +170,34 @@ export default function MappingScreen({ agent, farmers, onSaved, openHistory = f
     });
   };
 
+  const onGpsFix = (pos) => {
+    processNewCoord(
+      { lat: Number(pos.coords.latitude.toFixed(6)), lng: Number(pos.coords.longitude.toFixed(6)) },
+      pos.coords.accuracy,
+      false
+    );
+  };
+
+  const onGpsError = (err) => {
+    const denied = err && (err.code === 1 || /denied|permission/i.test(err.message || ''));
+    stopGps();
+    setLocating(false);
+    setWalking(false);
+    if (denied) {
+      setStatusMsg('Location is needed to draw the farm.');
+      setGpsWarning('Location was blocked. Choose Allow when the phone asks. If you already blocked it, open the phone settings, allow Location for this app, then tap Start walk again.');
+      return;
+    }
+    setGpsWarning('The phone could not find a location. Turn Location on, step outdoors, and tap Start walk again.');
+  };
+
   const startWalk = async () => {
     if (!navigator.geolocation) {
-      alert('GPS not supported on this device.');
+      alert('This phone cannot share its location.');
+      return;
+    }
+    if (typeof window !== 'undefined' && window.isSecureContext === false) {
+      setGpsWarning('This address cannot use the phone location. Install the phone app, open Farm map, and choose Allow when it asks for location.');
       return;
     }
     stopGps();
@@ -181,29 +207,31 @@ export default function MappingScreen({ agent, farmers, onSaved, openHistory = f
     setClosed(false);
     setGpsWarning('');
     maxDistFromStartRef.current = 0;
-    setWalking(true);
-    setStatusMsg('Waiting for GPS satellite lock...');
+    setLocating(true);
+    setStatusMsg('Allow location when the phone asks.');
 
     try {
       if ('wakeLock' in navigator) {
         wakeLockRef.current = await navigator.wakeLock.request('screen');
       }
     } catch {
-      // ignore
+      // The screen may still sleep. The walk can continue.
     }
 
-    watchIdRef.current = navigator.geolocation.watchPosition(
+    navigator.geolocation.getCurrentPosition(
       (pos) => {
-        processNewCoord(
-          { lat: Number(pos.coords.latitude.toFixed(6)), lng: Number(pos.coords.longitude.toFixed(6)) },
-          pos.coords.accuracy,
-          false
-        );
+        setLocating(false);
+        setWalking(true);
+        setStatusMsg('Waiting for a clear location...');
+        onGpsFix(pos);
+        watchIdRef.current = navigator.geolocation.watchPosition(onGpsFix, onGpsError, {
+          enableHighAccuracy: true,
+          maximumAge: 1000,
+          timeout: 20000,
+        });
       },
-      (err) => {
-        setGpsWarning(`⚠️ GPS error (${err.message}). Step outdoors or use Simulate Walk.`);
-      },
-      { enableHighAccuracy: true, maximumAge: 1000, timeout: 15000 }
+      onGpsError,
+      { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 }
     );
   };
 
@@ -432,6 +460,11 @@ export default function MappingScreen({ agent, farmers, onSaved, openHistory = f
         </div>
 
         <p style={{ fontSize: 12, color: '#b06820', marginBottom: 4 }}>{statusMsg}</p>
+        {!walking && !closed && (
+          <p style={{ fontSize: 12, color: '#9ca3af', marginBottom: 4 }}>
+            The phone will ask to use your location. Choose Allow, then walk the farm boundary.
+          </p>
+        )}
 
         {gpsWarning && (
           <div style={{ background: '#7f1d1d', color: '#fecaca', padding: '7px 10px', borderRadius: 8, fontSize: 12, marginTop: 6, textAlign: 'left' }}>
@@ -450,7 +483,11 @@ export default function MappingScreen({ agent, farmers, onSaved, openHistory = f
         </div>
       </div>
 
-      {!walking && <button type="button" className="btn-blue" onClick={startWalk}>{closed ? '🔄 Re-Walk Farm Boundary' : '▶ Start Walk Around Farm'}</button>}
+      {!walking && (
+        <button type="button" className="btn-blue" onClick={startWalk} disabled={locating}>
+          {locating ? 'Waiting for location…' : closed ? 'Walk the boundary again' : 'Start walk'}
+        </button>
+      )}
       {walking && (
         <button type="button" onClick={closeShapeManually} style={{ width: '100%', padding: 14, borderRadius: 0, border: 'none', background: '#d97706', color: 'white', fontWeight: 700, fontSize: 15, cursor: 'pointer', marginBottom: 10 }}>
           ⏹ Stop &amp; Close Shape Manually
