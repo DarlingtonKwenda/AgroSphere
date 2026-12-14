@@ -28,7 +28,11 @@ export default function ContractScreen({ agent, farmers = [], onSaved, openHisto
   const [photo, setPhoto] = useState('');
   const canvasRef = useRef(null);
   const photoInputRef = useRef(null);
+  const videoRef = useRef(null);
+  const streamRef = useRef(null);
   const drawing = useRef(false);
+  const [cameraOn, setCameraOn] = useState(false);
+  const [cameraNote, setCameraNote] = useState('');
 
   const selected = farmers.find((row) => row.farmer_code === farmerCode)
     || (picked && picked.farmer_code === farmerCode ? picked : null);
@@ -38,6 +42,29 @@ export default function ContractScreen({ agent, farmers = [], onSaved, openHisto
     rows.sort((a, b) => String(b.signed_at || '').localeCompare(String(a.signed_at || '')));
     setHistoryList(rows);
   };
+
+  const stopCamera = () => {
+    const stream = streamRef.current;
+    if (stream) {
+      stream.getTracks().forEach((track) => track.stop());
+      streamRef.current = null;
+    }
+    setCameraOn(false);
+  };
+
+  useEffect(() => () => {
+    const stream = streamRef.current;
+    if (stream) stream.getTracks().forEach((track) => track.stop());
+  }, []);
+
+  useEffect(() => {
+    if (viewMode !== 'form') stopCamera();
+  }, [viewMode]);
+
+  useEffect(() => {
+    if (!cameraOn || !videoRef.current || !streamRef.current) return;
+    videoRef.current.srcObject = streamRef.current;
+  }, [cameraOn]);
 
   useEffect(() => {
     loadHistory();
@@ -112,10 +139,47 @@ export default function ContractScreen({ agent, farmers = [], onSaved, openHisto
     event.target.value = '';
     if (!file) return;
     try {
+      stopCamera();
       setPhoto(await readPhoto(file));
+      setCameraNote('');
     } catch (err) {
       alert(err.message || 'Could not read that photo.');
     }
+  };
+
+  const openCamera = async () => {
+    setCameraNote('');
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      setCameraNote('This phone cannot open the camera here. Upload a photo instead.');
+      return;
+    }
+    stopCamera();
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: false,
+        video: { facingMode: { ideal: 'environment' } },
+      });
+      streamRef.current = stream;
+      setCameraOn(true);
+    } catch (err) {
+      const blocked = err && (err.name === 'NotAllowedError' || err.name === 'PermissionDeniedError');
+      setCameraNote(blocked
+        ? 'Camera was blocked. Allow the camera once for this app, or upload a photo.'
+        : 'The camera did not open. Upload a photo instead.');
+    }
+  };
+
+  const takeCameraPhoto = () => {
+    const video = videoRef.current;
+    if (!video || !video.videoWidth) return;
+    const max = 720;
+    const scale = Math.min(1, max / Math.max(video.videoWidth, video.videoHeight));
+    const shot = document.createElement('canvas');
+    shot.width = Math.max(1, Math.round(video.videoWidth * scale));
+    shot.height = Math.max(1, Math.round(video.videoHeight * scale));
+    shot.getContext('2d').drawImage(video, 0, 0, shot.width, shot.height);
+    setPhoto(shot.toDataURL('image/jpeg', 0.72));
+    stopCamera();
   };
 
   const clearSign = () => {
@@ -155,6 +219,7 @@ export default function ContractScreen({ agent, farmers = [], onSaved, openHisto
       photo_jpeg: photo,
       syncStatus: 'pending',
     });
+    stopCamera();
     clearSign();
     setPhoto('');
     setFarmerCode('');
@@ -211,10 +276,20 @@ export default function ContractScreen({ agent, farmers = [], onSaved, openHisto
       </div>
       <div className="form-group">
         <label>Farmer photo</label>
-        <input ref={photoInputRef} type="file" accept="image/*" capture="environment" hidden onChange={onPhoto} />
-        <button type="button" className="btn-primary" style={{ width: 'auto', margin: 0 }} onClick={() => photoInputRef.current && photoInputRef.current.click()}>
-          {photo ? 'Retake photo' : 'Take photo'}
-        </button>
+        <p className="code-hint">Use the camera, or upload a photo you already have. The phone asks for the camera only the first time.</p>
+        <div className="photo-actions">
+          <button type="button" className="btn-primary" onClick={openCamera}>Use camera</button>
+          <button type="button" className="btn-blue" onClick={() => photoInputRef.current && photoInputRef.current.click()}>Upload photo</button>
+        </div>
+        <input ref={photoInputRef} type="file" accept="image/*" hidden onChange={onPhoto} />
+        {cameraNote && <p className="code-hint">{cameraNote}</p>}
+        {cameraOn && (
+          <div className="camera-box">
+            <video ref={videoRef} className="camera-preview" autoPlay playsInline muted />
+            <button type="button" className="btn-primary" onClick={takeCameraPhoto}>Take this photo</button>
+            <button type="button" className="btn-blue" onClick={stopCamera}>Close camera</button>
+          </div>
+        )}
         {photo && <img className="farmer-photo" src={photo} alt="Farmer" />}
       </div>
       <div className="form-group">

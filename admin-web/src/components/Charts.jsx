@@ -164,17 +164,26 @@ function VerticalBarChart({ title, items, note, rule = '' }) {
 export default function OverviewSection({ data, city = '' }) {
   const purchases = data.purchases || [];
 
+  const showDistrict = !city || city === 'ALL';
+  const placeKey = (row) => {
+    const district = String(row.resolved_city || row.city || '').trim() || 'No district';
+    const ward = String(row.ward || '').trim() || 'No ward';
+    return `${district}||${ward}`;
+  };
   const cropTotals = {};
   const wardMap = {};
   for (const p of purchases) {
     const name = p.produce_name || 'Other';
     cropTotals[name] = (cropTotals[name] || 0) + Number(p.weight_kg || 0);
 
-    const wName = p.ward || 'Unassigned Ward';
-    if (!wardMap[wName]) wardMap[wName] = { ward: wName, city: p.resolved_city || p.city || '-', kg: 0, usd: 0, count: 0 };
-    wardMap[wName].kg += Number(p.weight_kg || 0);
-    wardMap[wName].usd += Number(p.total_payment || 0);
-    wardMap[wName].count += 1;
+    const key = placeKey(p);
+    if (!wardMap[key]) {
+      const [district, ward] = key.split('||');
+      wardMap[key] = { ward, city: district, kg: 0, usd: 0, count: 0 };
+    }
+    wardMap[key].kg += Number(p.weight_kg || 0);
+    wardMap[key].usd += Number(p.total_payment || 0);
+    wardMap[key].count += 1;
   }
 
   const cropItems = Object.entries(cropTotals)
@@ -209,8 +218,8 @@ export default function OverviewSection({ data, city = '' }) {
     else if (age <= 35) ageBands[1].value += 1;
     else if (age <= 65) ageBands[2].value += 1;
     else ageBands[3].value += 1;
-    const wardName = farmer.ward || 'No ward';
-    wardFarmers[wardName] = (wardFarmers[wardName] || 0) + 1;
+    const key = placeKey(farmer);
+    wardFarmers[key] = (wardFarmers[key] || 0) + 1;
     let names = [];
     if (Array.isArray(farmer.certifications)) names = farmer.certifications;
     else {
@@ -232,13 +241,16 @@ export default function OverviewSection({ data, city = '' }) {
     { label: 'Male', value: genderCounts.Male, color: '#6e7330' },
   ];
   const wardFarmerItems = Object.entries(wardFarmers)
-    .sort((a, b) => b[1] - a[1])
-    .map(([label, value], idx) => ({
-      label,
-      value,
-      display: String(value),
-      color: CHART_COLORS[idx % CHART_COLORS.length],
-    }));
+    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+    .map(([key, value], idx) => {
+      const [district, ward] = key.split('||');
+      return {
+        label: showDistrict ? `${district} · ${ward}` : ward,
+        value,
+        display: String(value),
+        color: CHART_COLORS[idx % CHART_COLORS.length],
+      };
+    });
   const certItems = Object.entries(certCounts)
     .sort((a, b) => b[1] - a[1])
     .map(([label, value], idx) => ({
@@ -267,7 +279,13 @@ export default function OverviewSection({ data, city = '' }) {
       />
 
       <div className="charts-grid">
-        <VerticalBarChart title="Farmers by ward" items={wardFarmerItems} note="Registered farmers in each ward" />
+        <RankedBars
+          title="Farmers by ward"
+          items={wardFarmerItems}
+          note={showDistrict
+            ? 'Each line is one ward in one district. Ward 1 in Murewa is separate from Ward 1 elsewhere.'
+            : 'Registered farmers in each ward'}
+        />
         <VerticalBarChart title="Crop bought" items={cropItems} note="Weight recorded at buying" rule="gold-rule" />
       </div>
 
@@ -282,7 +300,7 @@ export default function OverviewSection({ data, city = '' }) {
             </thead>
             <tbody>
               {wardPage.pageRows.map((w) => (
-                <tr key={w.ward}>
+                <tr key={`${w.city}-${w.ward}`}>
                   <td><strong>{w.ward}</strong></td><td>{w.city}</td><td>{w.count}</td>
                   <td><strong>{w.kg.toFixed(1)} kg</strong></td>
                   <td><span className="badge badge-blue">{(w.kg / 1000).toFixed(3)} t</span></td>
