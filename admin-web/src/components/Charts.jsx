@@ -1,18 +1,30 @@
 import ListPager, { usePagedRows } from './ListPager';
 
 function calculateAge(dobStr) {
-  if (!dobStr) return null;
-  let day, month, year;
-  if (dobStr.includes('/')) {
-    const parts = dobStr.split('/');
-    if (parts.length !== 3) return null;
-    [day, month, year] = parts.map(Number);
-  } else if (dobStr.includes('-')) {
-    const parts = dobStr.split('-');
-    if (parts.length !== 3) return null;
-    [year, month, day] = parts.map(Number);
+  const raw = String(dobStr || '').trim();
+  if (!raw) return null;
+  let day;
+  let month;
+  let year;
+  if (/^\d{4}$/.test(raw)) {
+    year = Number(raw);
+    month = 1;
+    day = 1;
   } else {
-    return null;
+    const parts = raw.split(/[/\-.]/).map((part) => part.trim()).filter(Boolean);
+    if (parts.length !== 3) return null;
+    const nums = parts.map(Number);
+    if (nums.some((num) => Number.isNaN(num))) return null;
+    if (String(parts[0]).length === 4 || nums[0] > 31) {
+      [year, month, day] = nums;
+    } else {
+      [day, month, year] = nums;
+      if (month > 12 && day <= 12) [day, month] = [month, day];
+    }
+    if (year < 100) {
+      const current = new Date().getFullYear() % 100;
+      year = year <= current ? 2000 + year : 1900 + year;
+    }
   }
   if (!year || !month || !day) return null;
   const today = new Date();

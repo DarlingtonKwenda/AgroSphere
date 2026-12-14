@@ -6,6 +6,13 @@ import { PROCESS_STEPS, stepById } from '../utils/processLines';
 import FarmShapeModal from './FarmShapeModal';
 import ListPager, { usePagedRows } from './ListPager';
 
+function showBirthDate(value) {
+  const raw = String(value || '').trim();
+  const iso = raw.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!iso) return raw || '-';
+  return `${iso[3]}/${iso[2]}/${iso[1]}`;
+}
+
 /* ================= 1. FARMERS TABLE ================= */
 export function FarmersTable({ farmers, farmerTotals, search = '', city = '' }) {
   const [genderFilter, setGenderFilter] = useState('ALL');
@@ -39,8 +46,8 @@ export function FarmersTable({ farmers, farmerTotals, search = '', city = '' }) 
         <table>
           <thead>
             <tr>
-              <th>Date</th><th>Farmer / Grower Code</th><th>Full Name</th><th>Gender</th><th>Marital</th>
-              <th>National ID</th><th>Type</th><th>Certifications</th><th>Cell</th><th>Ha</th><th>City &amp; Ward</th><th>Bank Details</th><th>Total Sold</th>
+              <th>Registered</th><th>Farmer / Grower Code</th><th>Full Name</th><th>Gender</th><th>Marital</th>
+              <th>Date of birth</th><th>National ID</th><th>Type</th><th>Certifications</th><th>Cell</th><th>Ha</th><th>City &amp; Ward</th><th>Bank Details</th><th>Total Sold</th>
             </tr>
           </thead>
           <tbody>
@@ -53,6 +60,7 @@ export function FarmersTable({ farmers, farmerTotals, search = '', city = '' }) 
                   <td><strong>{f.first_name} {f.surname}</strong></td>
                   <td>{f.gender || 'Male'}</td>
                   <td>{f.marital_status || 'Single'}</td>
+                  <td>{showBirthDate(f.date_of_birth)}</td>
                   <td>{f.national_id}</td>
                   <td>{f.farmer_type || '-'}</td>
                   <td style={{ fontSize: 12 }}>{(() => {
@@ -71,7 +79,7 @@ export function FarmersTable({ farmers, farmerTotals, search = '', city = '' }) 
                 </tr>
               );
             })}
-            {filtered.length === 0 && <tr><td colSpan="13">No farmers match those filters.</td></tr>}
+            {filtered.length === 0 && <tr><td colSpan="14">No farmers match those filters.</td></tr>}
           </tbody>
         </table>
       </div>

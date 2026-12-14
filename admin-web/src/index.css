@@ -249,7 +249,6 @@ h1, h2, h3, .kpi-value {
 .main-panel {
   flex: 1;
   padding: 22px 28px 48px;
-  overflow-x: auto;
 }
 
 .topbar {

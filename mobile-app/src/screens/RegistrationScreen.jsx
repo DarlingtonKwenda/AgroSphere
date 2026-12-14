@@ -35,7 +35,7 @@ function TypeAndCerts({ farmerType, onType, selected, onToggle, certifications }
         {certifications.map((item) => (
           <label key={item.id || item.name} className="checkbox-row">
             <input type="checkbox" checked={selected.includes(item.name)} onChange={() => onToggle(item.name)} />
-            {item.name}
+            <span>{item.name}</span>
           </label>
         ))}
       </div>
@@ -247,7 +247,7 @@ export default function RegistrationScreen({ agent, wards, farmers = [], certifi
         />
         <label className="checkbox-row">
           <input type="checkbox" checked={editing.has_bank_details} onChange={(e) => setEditing({ ...editing, has_bank_details: e.target.checked })} />
-          Has Bank Details?
+          <span>Has Bank Details?</span>
         </label>
         {editing.has_bank_details && (
           <div style={{ background: '#f7f8f2', border: '1px solid #b06820', padding: 12, borderRadius: 0, marginBottom: 14 }}>
@@ -405,7 +405,7 @@ export default function RegistrationScreen({ agent, wards, farmers = [], certifi
       </div>
       <label className="checkbox-row">
         <input type="checkbox" checked={hasBank} onChange={(e) => setHasBank(e.target.checked)} />
-        Has Bank Details?
+        <span>Has Bank Details?</span>
       </label>
       {hasBank && (
         <div style={{ background: '#f7f8f2', border: '1px solid #b06820', padding: 14, borderRadius: 0, marginBottom: 14 }}>

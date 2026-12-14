@@ -14,6 +14,7 @@ const SCHEMAS = {
       { key: 'first_name', label: 'First Name', guesses: ['name', 'first_name', 'first name', 'firstname'] },
       { key: 'surname', label: 'Surname', guesses: ['surname', 'last_name', 'last name'] },
       { key: 'gender', label: 'Sex / Gender', guesses: ['sex', 'gender'] },
+      { key: 'date_of_birth', label: 'Date of birth', guesses: ['date of birth', 'date_of_birth', 'dob', 'd.o.b', 'd.o.b.', 'birth date', 'birthdate', 'birthday', 'date born', 'year of birth'] },
       { key: 'national_id', label: 'National ID', guesses: ['national id', 'national_id', 'id number'] },
       { key: 'cell_number', label: 'Cell Number', guesses: ['cell number', 'cell', 'phone', 'mobile'] },
       { key: 'produce_name', label: 'Crop / Product on this row', guesses: ['produce_name', 'product', 'crop', 'crop name', 'produce', 'input_name', 'input item', 'variety'] },
@@ -23,8 +24,8 @@ const SCHEMAS = {
       { key: 'remarks', label: 'Remarks / Garden / Group', guesses: ['remarks', 'notes', 'garden'] },
     ],
     sample: [
-      { 'G/N': 'AMW1-0001', Province: 'Masvingo', District: 'Mwenezi', Ward: 1, Name: 'Peter', Surname: 'Washaya', Sex: 'Male', 'National ID': '63-989578-N-77', 'Cell Number': '0776501399', Crop: 'Chilli', Quantity: 120, Value: 240, Hectarages: 0.1, Remarks: 'Masogwe Garden IRRB' },
-      { 'G/N': 'AMW1-0002', Province: 'Masvingo', District: 'Mwenezi', Ward: 1, Name: 'Rudo', Surname: 'Moyo', Sex: 'Female', 'National ID': '63-111111-A-77', 'Cell Number': '0772000000', Crop: 'Paprika', Quantity: 40, Value: 40, Hectarages: 0.2, Remarks: 'Same sheet, different crop' },
+      { 'G/N': 'AMW1-0001', Province: 'Masvingo', District: 'Mwenezi', Ward: 1, Name: 'Peter', Surname: 'Washaya', Sex: 'Male', 'Date of Birth': '1984-06-12', 'National ID': '63-989578-N-77', 'Cell Number': '0776501399', Crop: 'Chilli', Quantity: 120, Value: 240, Hectarages: 0.1, Remarks: 'Masogwe Garden IRRB' },
+      { 'G/N': 'AMW1-0002', Province: 'Masvingo', District: 'Mwenezi', Ward: 1, Name: 'Rudo', Surname: 'Moyo', Sex: 'Female', 'Date of Birth': '1992-01-30', 'National ID': '63-111111-A-77', 'Cell Number': '0772000000', Crop: 'Paprika', Quantity: 40, Value: 40, Hectarages: 0.2, Remarks: 'Same sheet, different crop' },
     ],
   },
   farmers: {
@@ -34,6 +35,7 @@ const SCHEMAS = {
       { key: 'first_name', label: 'First Name *', guesses: ['name', 'first_name', 'first name'] },
       { key: 'surname', label: 'Surname', guesses: ['surname', 'last_name'] },
       { key: 'gender', label: 'Sex / Gender', guesses: ['sex', 'gender'] },
+      { key: 'date_of_birth', label: 'Date of birth', guesses: ['date of birth', 'date_of_birth', 'dob', 'd.o.b', 'd.o.b.', 'birth date', 'birthdate', 'birthday', 'date born', 'year of birth'] },
       { key: 'national_id', label: 'National ID', guesses: ['national id', 'national_id'] },
       { key: 'cell_number', label: 'Cell Number', guesses: ['cell number', 'phone'] },
       { key: 'province', label: 'Province', guesses: ['province'] },
@@ -43,7 +45,7 @@ const SCHEMAS = {
       { key: 'remarks', label: 'Remarks', guesses: ['remarks'] },
     ],
     sample: [
-      { 'G/N': 'AMW1-0001', Province: 'Masvingo', District: 'Mwenezi', Ward: 1, Name: 'Peter', Surname: 'Washaya', Sex: 'Male', 'National ID': '63-989578-N-77', 'Cell Number': '0776501399', Hectarages: 0.1, Remarks: 'Individual' },
+      { 'G/N': 'AMW1-0001', Province: 'Masvingo', District: 'Mwenezi', Ward: 1, Name: 'Peter', Surname: 'Washaya', Sex: 'Male', 'Date of Birth': '1984-06-12', 'National ID': '63-989578-N-77', 'Cell Number': '0776501399', Hectarages: 0.1, Remarks: 'Individual' },
     ],
   },
   buying: {
@@ -100,7 +102,7 @@ const SOURCES = {
     blurb: 'Export the AppSheet table to Excel or CSV. Column titles in the first row are matched. A _RowNumber column is ignored.',
     rows: [
       ['Grower code, Farmer ID, Key', 'Farmer code'],
-      ['First name, Last name, Phone, National ID, Gender', 'Farmer record'],
+      ['First name, Last name, Phone, National ID, Gender, Date of birth', 'Farmer record'],
       ['Province, District, Ward', 'Place, and a new ward if it is not listed yet'],
       ['Crop, Quantity, Amount, Date', 'Buying, or inputs when that is selected'],
     ],
@@ -123,6 +125,7 @@ const SOURCE_GUESSES = {
     first_name: ['given name', 'farmer name'],
     surname: ['last name', 'family name'],
     gender: ['sex'],
+    date_of_birth: ['dob', 'birth date', 'date of birth'],
     national_id: ['id number', 'national id number', 'nrc', 'identity number'],
     cell_number: ['phone number', 'mobile number', 'contact number', 'phone'],
     city: ['district name'],
@@ -142,6 +145,7 @@ const SOURCE_GUESSES = {
     first_name: ['name 1', 'name1', 'vendor name'],
     surname: ['name 2', 'name2'],
     cell_number: ['telephone 1', 'telephone', 'telf1'],
+    date_of_birth: ['gbdat', 'date of birth', 'birth date'],
     national_id: ['tax number', 'stcd1'],
     city: ['ort01'],
     province: ['region', 'regio'],
@@ -204,15 +208,18 @@ export default function ExcelImportPage({ onImported, products = [], inputCatalo
   const autoGuessMapping = (cols, typeName, sourceName) => {
     const fields = fieldsFor(typeName, sourceName);
     const usable = cols.filter((col) => !isIgnoredColumn(col));
+    const squash = (value) => String(value || '').toLowerCase().replace(/[^a-z0-9]/g, '');
     const map = {};
     for (const f of fields) {
       const exact = usable.find((c) => {
         const clean = c.toLowerCase().trim();
-        return clean === f.key || f.guesses.includes(clean);
+        const flat = squash(c);
+        return clean === f.key || f.guesses.includes(clean) || f.guesses.some((guess) => squash(guess) === flat);
       });
       const partial = exact || usable.find((c) => {
         const clean = c.toLowerCase().trim();
-        return f.guesses.some((g) => clean.includes(g));
+        const flat = squash(c);
+        return f.guesses.some((guess) => clean.includes(guess) || (squash(guess).length >= 4 && flat.includes(squash(guess))));
       });
       map[f.key] = partial || '';
     }
@@ -227,7 +234,7 @@ export default function ExcelImportPage({ onImported, products = [], inputCatalo
 
     let detectedIdx = forcedHeaderRow;
     if (detectedIdx === null) {
-      const hints = ['g/n', 'farmer_code', 'farmer code', 'grower', 'farmer id', 'vendor', 'lifnr', 'name 1', 'material', '_rownumber', 'national id', 'surname'];
+      const hints = ['g/n', 'farmer_code', 'farmer code', 'grower', 'farmer id', 'vendor', 'lifnr', 'name 1', 'material', '_rownumber', 'national id', 'surname', 'date of birth', 'dob'];
       let bestIdx = 0;
       let bestScore = -1;
       aoa.slice(0, 20).forEach((row, idx) => {
@@ -274,14 +281,24 @@ export default function ExcelImportPage({ onImported, products = [], inputCatalo
     setResultMsg('');
 
     const reader = new FileReader();
+    reader.onerror = () => {
+      alert('That file could not be read. Save it as .xlsx and try again.');
+    };
     reader.onload = (evt) => {
-      const data = new Uint8Array(evt.target.result);
-      const wb = XLSX.read(data, { type: 'array' });
-      setWorkbook(wb);
-      setSheetNames(wb.SheetNames);
-      const first = wb.SheetNames[0];
-      setSelectedSheet(first);
-      parseSheetData(wb, first, importType, null, source);
+      try {
+        const data = new Uint8Array(evt.target.result);
+        const wb = XLSX.read(data, { type: 'array' });
+        setWorkbook(wb);
+        setSheetNames(wb.SheetNames);
+        const first = wb.SheetNames[0];
+        setSelectedSheet(first);
+        parseSheetData(wb, first, importType, null, source);
+        window.setTimeout(() => {
+          document.getElementById('import-result')?.scrollIntoView({ block: 'start' });
+        }, 50);
+      } catch {
+        alert('That spreadsheet could not be read. Check that the first row has the column titles.');
+      }
     };
     reader.readAsArrayBuffer(file);
     e.target.value = '';
@@ -350,6 +367,17 @@ export default function ExcelImportPage({ onImported, products = [], inputCatalo
           <FileSpreadsheet size={14} style={{ marginRight: 6, verticalAlign: 'middle' }} />
           Download Sample Template
         </button>
+      </div>
+
+      <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'center', marginBottom: 16 }}>
+        <label className="btn-sm-green" style={{ display: 'inline-flex', alignItems: 'center', cursor: 'pointer', margin: 0 }}>
+          <Upload size={14} style={{ marginRight: 6 }} />
+          Choose Excel file
+          <input type="file" accept=".xlsx,.xls,.csv" onChange={handleFile} style={{ display: 'none' }} />
+        </label>
+        <span style={{ fontSize: 13, color: '#3e4216', fontWeight: 700 }}>
+          {fileName || 'No file chosen yet. .xlsx, .xls, or .csv'}
+        </span>
       </div>
 
       <div className="migrate-steps">
@@ -470,12 +498,6 @@ export default function ExcelImportPage({ onImported, products = [], inputCatalo
           </>
         )}
 
-        <div>
-          <label style={{ fontSize: 12, fontWeight: 700, color: '#4b5563', display: 'block', marginBottom: 4 }}>
-            2. Choose Excel File (.xlsx / .csv)
-          </label>
-          <input type="file" accept=".xlsx,.xls,.csv" onChange={handleFile} />
-        </div>
       </div>
 
       {(importType === 'buying' || importType === 'inputs') && (
@@ -488,7 +510,7 @@ export default function ExcelImportPage({ onImported, products = [], inputCatalo
       )}
 
       {sheetNames.length > 0 && (
-        <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'center', marginBottom: 14, background: '#f7f8f2', padding: 10, borderRadius: 0 }}>
+        <div id="import-result" style={{ display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'center', marginBottom: 14, background: '#f7f8f2', padding: 10, borderRadius: 0, scrollMarginTop: 220 }}>
           <div>
             <strong style={{ fontSize: 12, color: '#14110e', marginRight: 6 }}>Sheet Tab:</strong>
             <select

@@ -42,6 +42,60 @@ function cleanNumber(val) {
   return Number.isFinite(num) ? num : 0;
 }
 
+function birthYear(value) {
+  const text = String(value);
+  const year = Number(text);
+  if (text.length === 2) {
+    const current = new Date().getFullYear() % 100;
+    return year <= current ? 2000 + year : 1900 + year;
+  }
+  return year;
+}
+
+function packBirthDate(year, month, day) {
+  year = Number(year);
+  month = Number(month);
+  day = Number(day);
+  if (!year || month < 1 || month > 12 || day < 1 || day > 31) return '';
+  const date = new Date(Date.UTC(year, month - 1, day));
+  if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) return '';
+  const today = new Date();
+  if (year < 1900 || date.getTime() > today.getTime()) return '';
+  return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+}
+
+function normalizeBirthDate(value) {
+  const raw = String(value ?? '').trim();
+  if (!raw) return '';
+  if (/^\d{4}$/.test(raw)) return packBirthDate(Number(raw), 1, 1);
+  if (/^\d{5}(\.\d+)?$/.test(raw)) {
+    const serial = Math.floor(Number(raw));
+    if (serial > 3650 && serial < 80000) {
+      const date = new Date(Date.UTC(1899, 11, 30) + serial * 86400000);
+      return packBirthDate(date.getUTCFullYear(), date.getUTCMonth() + 1, date.getUTCDate());
+    }
+  }
+  const months = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 };
+  let match = raw.match(/^(\d{4})[/\-.](\d{1,2})[/\-.](\d{1,2})/);
+  if (match) return packBirthDate(match[1], match[2], match[3]);
+  match = raw.match(/^(\d{1,2})[/\-.](\d{1,2})[/\-.](\d{2,4})/);
+  if (match) {
+    let day = Number(match[1]);
+    let month = Number(match[2]);
+    if (month > 12 && day <= 12) [day, month] = [month, day];
+    return packBirthDate(birthYear(match[3]), month, day);
+  }
+  match = raw.match(/^(\d{1,2})[\s\-/]+([A-Za-z]{3,})[\s\-/,]+(\d{2,4})$/);
+  if (match && months[match[2].slice(0, 3).toLowerCase()]) {
+    return packBirthDate(birthYear(match[3]), months[match[2].slice(0, 3).toLowerCase()], match[1]);
+  }
+  match = raw.match(/^([A-Za-z]{3,})[\s\-/]+(\d{1,2}),?[\s\-/]+(\d{2,4})$/);
+  if (match && months[match[1].slice(0, 3).toLowerCase()]) {
+    return packBirthDate(birthYear(match[3]), months[match[1].slice(0, 3).toLowerCase()], match[2]);
+  }
+  return '';
+}
+
 function recordedBy(row) {
   return String(row?.recorded_by || '').trim().slice(0, 100);
 }
@@ -1424,6 +1478,7 @@ app.post('/api/admin/import', async (req, res) => {
           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
           ON DUPLICATE KEY UPDATE
             first_name = VALUES(first_name), surname = VALUES(surname),
+            date_of_birth = COALESCE(NULLIF(VALUES(date_of_birth), ''), date_of_birth),
             cell_number = COALESCE(NULLIF(VALUES(cell_number), ''), cell_number),
             hectares = IF(VALUES(hectares) > 0, VALUES(hectares), hectares),
             remarks = COALESCE(NULLIF(VALUES(remarks), ''), remarks),
@@ -1431,7 +1486,7 @@ app.post('/api/admin/import', async (req, res) => {
             city = COALESCE(NULLIF(VALUES(city), ''), city)`,
           [
             crypto.randomUUID(), farmerCode, firstName, surname, gender,
-            String(r.marital_status || 'Single').trim(), String(r.date_of_birth || '').trim(),
+            String(r.marital_status || 'Single').trim(), normalizeBirthDate(r.date_of_birth),
             String(r.national_id || 'N/A').trim(), String(r.cell_number || '').trim(),
             hectares, String(r.remarks || '').trim(), wardFormatted, district, province,
             r.bank_name || r.account_number ? 1 : 0, r.bank_name || null, r.account_number || null,
@@ -1492,11 +1547,12 @@ app.post('/api/admin/import', async (req, res) => {
           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
           ON DUPLICATE KEY UPDATE
             first_name = VALUES(first_name), surname = VALUES(surname),
+            date_of_birth = COALESCE(NULLIF(VALUES(date_of_birth), ''), date_of_birth),
             ward = VALUES(ward), city = VALUES(city)`,
           [
             crypto.randomUUID(), code, String(r.first_name || 'Group').trim(), String(r.surname || '').trim(),
             String(r.gender || '').toLowerCase() === 'female' ? 'Female' : 'Male',
-            String(r.marital_status || 'Single').trim(), String(r.date_of_birth || '').trim(),
+            String(r.marital_status || 'Single').trim(), normalizeBirthDate(r.date_of_birth),
             String(r.national_id || 'N/A').trim(), String(r.cell_number || '').trim(),
             cleanNumber(r.hectares), String(r.remarks || '').trim(),
             wardFormatted, city, String(r.province || '').trim(),
