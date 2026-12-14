@@ -62,7 +62,7 @@ export default function LoginScreen({ onSuccess }) {
       <div className="login-brand">
         <div className="login-kicker">
           <Sprout size={14} />
-          Field app
+          Organic Africa
         </div>
         <h1>Sign in</h1>
         <p>Enter your name and PIN. The office sets which district this login is for. After this phone has connected once, you can sign in without a signal.</p>

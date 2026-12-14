@@ -52,9 +52,9 @@ export default defineConfig(({ command }) => ({
       },
       manifest: {
         id: '/app/',
-        name: 'Field app',
-        short_name: 'Field',
-        description: 'Phone app for farm field work',
+        name: 'Organic Africa',
+        short_name: 'Organic',
+        description: 'Organic Africa field app',
         theme_color: '#6e7330',
         background_color: '#f5f6f0',
         display: 'standalone',

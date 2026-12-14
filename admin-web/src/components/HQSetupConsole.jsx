@@ -298,7 +298,7 @@ export default function HQSetupConsole({
       if (!res.ok) {
         alert(`Error: ${json.error || res.statusText}`);
       } else {
-        showSuccess(`Published AgroSphere v${relVersion}!`);
+        showSuccess(`Published Organic Africa v${relVersion}!`);
         setRelVersion('');
         setRelNotes('');
         setRelFile(null);
@@ -712,7 +712,7 @@ export default function HQSetupConsole({
             <div>
               <div style={{ fontSize: 12, fontWeight: 700, color: '#3e4216' }}>LATEST PHONE APP</div>
               <div style={{ fontSize: 18, fontWeight: 800, color: '#14110e', marginTop: 2 }}>
-                {latestRelease ? `Field app v${latestRelease.version}` : 'Phone page (v1.0.0)'}
+                {latestRelease ? `Organic Africa v${latestRelease.version}` : 'Phone page (v1.0.0)'}
               </div>
               <div style={{ fontSize: 12, color: '#4b5563', marginTop: 2 }}>
                 {latestRelease ? `${latestRelease.release_notes || 'Latest build'} • ${latestRelease.file_size_mb} MB` : 'No .apk uploaded yet — clicking Download opens the instant Phone PWA Installer (/app/).'}

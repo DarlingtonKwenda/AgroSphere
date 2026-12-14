@@ -321,7 +321,7 @@ export default function App() {
       {menuOpen && (
         <div className="drawer-backdrop" onClick={() => setMenuOpen(false)}>
           <div className="drawer-panel" onClick={(e) => e.stopPropagation()}>
-            <h2 style={{ fontSize: 22, marginBottom: 2 }}>Field app</h2>
+            <h2 style={{ fontSize: 22, marginBottom: 2 }}>Organic Africa</h2>
             <p style={{ fontSize: 13, color: '#e2b15c', marginBottom: 20 }}>
               {agent.full_name || agent.username} · {agent.city} · v{APP_VERSION}
             </p>
@@ -382,7 +382,7 @@ export default function App() {
               >
                 <Menu size={20} />
               </button>
-              <h1>Field app</h1>
+              <h1>Organic Africa</h1>
             </div>
             <button
               type="button"

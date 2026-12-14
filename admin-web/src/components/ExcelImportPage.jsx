@@ -291,7 +291,7 @@ export default function ExcelImportPage({ onImported, products = [], inputCatalo
     const ws = XLSX.utils.json_to_sheet(schema.sample);
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, 'Template');
-    XLSX.writeFile(wb, `AgroSphere_${importType}_Template.xlsx`);
+    XLSX.writeFile(wb, `OrganicAfrica_${importType}_Template.xlsx`);
   };
 
   const handleImport = async () => {
@@ -343,7 +343,7 @@ export default function ExcelImportPage({ onImported, products = [], inputCatalo
         <div>
           <h3 style={{ marginBottom: 6 }}>Move data in from AppSheet or SAP Excel</h3>
           <p className="migrate-lead">
-            AgroSphere does not sign in to AppSheet or SAP. It reads the Excel file those systems export, matches the columns, and writes the rows into the office database in one save.
+            Organic Africa does not sign in to AppSheet or SAP. It reads the Excel file those systems export, matches the columns, and writes the rows into the office database in one save.
           </p>
         </div>
         <button type="button" className="btn-sm-green" style={{ background: '#6e7330' }} onClick={downloadTemplate}>
@@ -394,7 +394,7 @@ export default function ExcelImportPage({ onImported, products = [], inputCatalo
       <div className="table-wrap" style={{ marginBottom: 16 }}>
         <table>
           <thead>
-            <tr><th>Columns in the {SOURCES[source].label}</th><th>What AgroSphere writes</th></tr>
+            <tr><th>Columns in the {SOURCES[source].label}</th><th>What Organic Africa writes</th></tr>
           </thead>
           <tbody>
             {SOURCES[source].rows.map(([from, to]) => (

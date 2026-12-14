@@ -96,7 +96,7 @@ export function exportDatasetToExcel({ dataset, data, cityFilter, rangeMode, fro
       totals[p.farmer_code].usd += Number(p.total_payment || 0);
     }
     downloadExcelCsv(
-      `AgroSphere_Farmers_${cityTag}_${dateTag}.csv`,
+      `OrganicAfrica_Farmers_${cityTag}_${dateTag}.csv`,
       ['Farmer Code', 'First Name', 'Surname', 'Gender', 'Marital Status', 'Date of Birth', 'National ID', 'Farmer Type', 'Certifications', 'Province', 'City', 'Ward', 'Has Bank', 'Bank Name', 'Account Number', 'Total Sold (kg)', 'Total Earned ($)', 'Registered Date'],
       rows.map((f) => {
         const st = totals[f.farmer_code] || { kg: 0, usd: 0 };
@@ -123,7 +123,7 @@ export function exportDatasetToExcel({ dataset, data, cityFilter, rangeMode, fro
   if (dataset === 'inputs') {
     const rows = filterByDateRange(data.inputSupplies || [], (r) => r.supplied_at || r.created_at, rangeMode, fromDate, toDate);
     downloadExcelCsv(
-      `AgroSphere_InputSupplies_${cityTag}_${dateTag}.csv`,
+      `OrganicAfrica_InputSupplies_${cityTag}_${dateTag}.csv`,
       ['Date Given', 'Farmer Code', 'Farmer Name', 'City', 'Ward', 'Input Item', 'Quantity', 'Unit', 'Unit Cost ($)', 'Total Value ($)', 'Terms', 'Notes'],
       rows.map((i) => [
         getRecordDateStr(i.supplied_at || i.created_at), i.farmer_code,
@@ -139,7 +139,7 @@ export function exportDatasetToExcel({ dataset, data, cityFilter, rangeMode, fro
   if (dataset === 'buying') {
     const rows = filterByDateRange(data.purchases || [], (r) => r.purchased_at || r.created_at, rangeMode, fromDate, toDate);
     downloadExcelCsv(
-      `AgroSphere_Buying_${cityTag}_${dateTag}.csv`,
+      `OrganicAfrica_Buying_${cityTag}_${dateTag}.csv`,
       ['Date', 'Farmer Code', 'Farmer Name', 'City', 'Ward', 'Product', 'Weight (kg)', 'Price per kg ($)', 'Total Paid ($)', 'Lot Code'],
       rows.map((p) => [
         getRecordDateStr(p.purchased_at || p.created_at), p.farmer_code,
@@ -154,7 +154,7 @@ export function exportDatasetToExcel({ dataset, data, cityFilter, rangeMode, fro
   if (dataset === 'bags') {
     const rows = filterByDateRange(data.bags || [], (r) => r.created_at, rangeMode, fromDate, toDate);
     downloadExcelCsv(
-      `AgroSphere_TaggedBags_${cityTag}_${dateTag}.csv`,
+      `OrganicAfrica_TaggedBags_${cityTag}_${dateTag}.csv`,
       ['Date', 'Bag Batch Code', 'Farmer Code', 'Farmer Name', 'National ID', 'City', 'Ward', 'Product', 'Bag #', 'Weight (kg)', 'Price/kg ($)', 'Status', 'Issue Note'],
       rows.map((b) => [
         getRecordDateStr(b.created_at), b.bag_code, b.farmer_code,
@@ -169,7 +169,7 @@ export function exportDatasetToExcel({ dataset, data, cityFilter, rangeMode, fro
   if (dataset === 'mapping') {
     const rows = filterByDateRange(data.mappings || [], (r) => r.created_at, rangeMode, fromDate, toDate);
     downloadExcelCsv(
-      `AgroSphere_FarmMappings_${cityTag}_${dateTag}.csv`,
+      `OrganicAfrica_FarmMappings_${cityTag}_${dateTag}.csv`,
       ['Date', 'Farmer Code', 'Farmer Name', 'City', 'Ward', 'Points Captured', 'Area (Hectares)', 'Coordinates'],
       rows.map((m) => {
         const coords = parseJsonSafe(m.coordinates, []);
@@ -187,7 +187,7 @@ export function exportDatasetToExcel({ dataset, data, cityFilter, rangeMode, fro
   if (dataset === 'training') {
     const rows = filterByDateRange(data.trainings || [], (r) => r.training_date || r.created_at, rangeMode, fromDate, toDate);
     downloadExcelCsv(
-      `AgroSphere_Trainings_${cityTag}_${dateTag}.csv`,
+      `OrganicAfrica_Trainings_${cityTag}_${dateTag}.csv`,
       ['Training Date', 'Farmer Code', 'Farmer Name', 'City', 'Ward', 'Training Topic', 'Trainer', 'Notes'],
       rows.map((t) => [
         t.training_date || getRecordDateStr(t.created_at), t.farmer_code,
@@ -202,7 +202,7 @@ export function exportDatasetToExcel({ dataset, data, cityFilter, rangeMode, fro
   if (dataset === 'activities') {
     const rows = filterByDateRange(data.fieldActivities || [], (row) => row.activity_date || row.created_at, rangeMode, fromDate, toDate);
     downloadExcelCsv(
-      `AgroSphere_FieldActivities_${cityTag}_${dateTag}.csv`,
+      `OrganicAfrica_FieldActivities_${cityTag}_${dateTag}.csv`,
       ['Date', 'Farmer Code', 'Farmer Name', 'District', 'Ward', 'Activity', 'Crop', 'What was done', 'Officer'],
       rows.map((row) => [
         row.activity_date || getRecordDateStr(row.created_at),
@@ -222,7 +222,7 @@ export function exportDatasetToExcel({ dataset, data, cityFilter, rangeMode, fro
   if (dataset === 'surveys') {
     const rows = filterByDateRange(data.surveys || [], (r) => r.created_at, rangeMode, fromDate, toDate);
     downloadExcelCsv(
-      `AgroSphere_Surveys_${cityTag}_${dateTag}.csv`,
+      `OrganicAfrica_Surveys_${cityTag}_${dateTag}.csv`,
       ['Date', 'Farmer Code', 'Farmer Name', 'City', 'Ward', 'Survey Title', 'Pest Pressure', 'Answers', 'General Notes'],
       rows.map((s) => {
         const ans = parseJsonSafe(s.answers, {});
@@ -251,7 +251,7 @@ export function exportDatasetToExcel({ dataset, data, cityFilter, rangeMode, fro
       rows.push(['Final hub', row.city, row.hubName, row.product, '', '', row.rawLeftKg, row.inTransitKg, row.receivedKg, row.shortageKg, row.stonesKg, row.chaffKg, row.cleanKg, row.oilLitres, row.oilLocal, row.oilExternal, row.oilLeft, row.seedKg, row.seedLocal, row.seedExternal, row.seedLeft, row.produceLocal, row.produceExternal, row.cleanLeftKg]);
     }
     downloadExcelCsv(
-      `AgroSphere_Aggregation_${cityTag}_${dateTag}.csv`,
+      `OrganicAfrica_Aggregation_${cityTag}_${dateTag}.csv`,
       ['Stage', 'District', 'Place', 'Product', 'Bought kg', 'Loaded kg', 'Left behind kg', 'In transit kg', 'Offloaded or received kg', 'Shortage kg', 'Stones kg', 'Chaff kg', 'Clean kg', 'Oil L', 'Oil local L', 'Oil external L', 'Oil left L', 'Seed kg', 'Seed local kg', 'Seed external kg', 'Seed left kg', 'Clean dispatched local kg', 'Clean dispatched external kg', 'Clean left kg'],
       rows
     );
@@ -262,7 +262,7 @@ export function exportDatasetToExcel({ dataset, data, cityFilter, rangeMode, fro
     const rows = filterByDateRange(data.loadings || [], (r) => r.loaded_at || r.created_at, rangeMode, fromDate, toDate);
     const offloads = data.offloads || [];
     downloadExcelCsv(
-      `AgroSphere_Loadings_${cityTag}_${dateTag}.csv`,
+      `OrganicAfrica_Loadings_${cityTag}_${dateTag}.csv`,
       ['Date', 'Plate', 'Route', 'Destination', 'District', 'Ward', 'Product', 'Loaded kg', 'Offloaded kg', 'Shortage kg', 'Loading GPS', 'Destination GPS', 'Status'],
       rows.map((row) => {
         const matched = offloads.filter((item) => item.loading_uuid === row.client_uuid);
@@ -292,7 +292,7 @@ export function exportDatasetToExcel({ dataset, data, cityFilter, rangeMode, fro
   if (dataset === 'agg-cleaning') {
     const rows = filterByDateRange(data.cleanings || [], (r) => r.cleaned_at || r.created_at, rangeMode, fromDate, toDate);
     downloadExcelCsv(
-      `AgroSphere_Cleaning_${cityTag}_${dateTag}.csv`,
+      `OrganicAfrica_Cleaning_${cityTag}_${dateTag}.csv`,
       ['Date', 'Cleaned by', 'Hub', 'District', 'Product', 'Input kg', 'Stones kg', 'Chaff kg', 'Clean kg'],
       rows.map((row) => [
         getRecordDateStr(row.cleaned_at || row.created_at),
@@ -307,7 +307,7 @@ export function exportDatasetToExcel({ dataset, data, cityFilter, rangeMode, fro
   if (dataset === 'agg-extraction') {
     const rows = filterByDateRange(data.extractions || [], (r) => r.processed_at || r.created_at, rangeMode, fromDate, toDate);
     downloadExcelCsv(
-      `AgroSphere_Extraction_${cityTag}_${dateTag}.csv`,
+      `OrganicAfrica_Extraction_${cityTag}_${dateTag}.csv`,
       ['Date', 'Pressed by', 'Hub', 'District', 'Crop', 'Clean kg in', 'Oil litres', 'Seed left kg'],
       rows.map((row) => [
         getRecordDateStr(row.processed_at || row.created_at),
@@ -321,7 +321,7 @@ export function exportDatasetToExcel({ dataset, data, cityFilter, rangeMode, fro
   if (dataset === 'agg-dispatch') {
     const rows = filterByDateRange(data.dispatches || [], (r) => r.dispatched_at || r.created_at, rangeMode, fromDate, toDate);
     downloadExcelCsv(
-      `AgroSphere_Dispatch_${cityTag}_${dateTag}.csv`,
+      `OrganicAfrica_Dispatch_${cityTag}_${dateTag}.csv`,
       ['Date', 'Dispatched by', 'District', 'Crop', 'Item', 'Channel', 'Quantity', 'Unit', 'Where', 'Buyer', 'Plate'],
       rows.map((row) => {
         const gone = splitDestination(row.destination);
@@ -341,7 +341,7 @@ export function exportDatasetToExcel({ dataset, data, cityFilter, rangeMode, fro
   if (dataset === 'processing') {
     const rows = filterByDateRange(data.processing || [], (r) => r.updated_at || r.created_at, rangeMode, fromDate, toDate);
     downloadExcelCsv(
-      `AgroSphere_Processing_${cityTag}_${dateTag}.csv`,
+      `OrganicAfrica_Processing_${cityTag}_${dateTag}.csv`,
       ['Date', 'Processing Center', 'Batch Code', 'Source Bag Code', 'Processed Product', 'Farmer Code', 'City', 'Quality Status', 'Issue Note', 'Intake', 'Grading', 'Extraction', 'Packaged', 'Output Qty', 'Unit', 'GMB Dispatched'],
       rows.map((pr) => [
         getRecordDateStr(pr.updated_at || pr.created_at),

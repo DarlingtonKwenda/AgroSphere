@@ -313,7 +313,7 @@ export default function App() {
     <div className="dash-layout">
       <aside className="sidebar">
         <div className="brand">
-          <h1>Farm Office</h1>
+          <h1>Organic Africa</h1>
           <p>Main menu</p>
         </div>
 

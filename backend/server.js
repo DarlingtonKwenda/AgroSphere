@@ -778,7 +778,7 @@ app.get('/download/latest.apk', async (req, res) => {
     const latest = rows[0];
     const filePath = path.join(__dirname, latest.file_url);
     if (!fs.existsSync(filePath)) return res.redirect('/app/');
-    res.download(filePath, `AgroSphere-v${latest.version}.apk`);
+    res.download(filePath, `Organic-Africa-v${latest.version}.apk`);
   } catch (err) {
     res.status(500).send(err.message);
   }
