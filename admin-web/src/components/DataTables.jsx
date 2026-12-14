@@ -638,10 +638,105 @@ export function InputSupplyTable({ inputSupplies = [], search = '', city = '' })
   );
 }
 
-export function SurveysTable({ surveys, search = '', city = '' }) {
+const ANSWER_COLORS = ['#6e7330', '#b06820', '#e2b15c', '#3e4216', '#8a4e12', '#a4a86a', '#c4843a', '#5c6230'];
+
+function answerMap(row) {
+  const parsed = parseJsonSafe(row.answers, {});
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+  return parsed;
+}
+
+function questionList(title, templates, rows) {
+  const template = (templates || []).find((item) => item.title === title);
+  const catalog = parseJsonSafe(template?.questions, []);
+  const labels = [];
+  const optionsByLabel = {};
+  if (Array.isArray(catalog)) {
+    for (const question of catalog) {
+      const label = typeof question === 'string' ? question : question?.label;
+      if (!label || labels.includes(label)) continue;
+      labels.push(label);
+      optionsByLabel[label] = Array.isArray(question?.options) ? question.options.filter(Boolean) : [];
+    }
+  }
+  for (const row of rows) {
+    for (const key of Object.keys(answerMap(row))) {
+      if (key && !labels.includes(key)) labels.push(key);
+    }
+  }
+  return labels.map((label) => ({ label, options: optionsByLabel[label] || [] }));
+}
+
+function SurveyOverview({ surveys, templates }) {
+  const titles = [...new Set([
+    ...(templates || []).map((item) => item.title),
+    ...surveys.map((row) => row.survey_title),
+  ].filter(Boolean))];
+  const [title, setTitle] = useState(titles[0] || '');
+  const [questionIndex, setQuestionIndex] = useState(0);
+  const chosen = titles.includes(title) ? title : (titles[0] || '');
+  const rows = surveys.filter((row) => !chosen || row.survey_title === chosen);
+  const questions = questionList(chosen, templates, rows);
+  const safeIndex = questions.length ? Math.min(questionIndex, questions.length - 1) : 0;
+  const question = questions[safeIndex];
+  const given = question
+    ? rows.map((row) => String(answerMap(row)[question.label] || '').trim()).filter(Boolean)
+    : [];
+  const counts = new Map();
+  for (const option of question?.options || []) counts.set(option, 0);
+  for (const value of given) counts.set(value, (counts.get(value) || 0) + 1);
+  const choices = [...counts.entries()].slice(0, 8);
+  const answered = given.length;
+  const maxCount = Math.max(...choices.map(([, count]) => count), 1);
+
+  return (
+    <div className="card chart-card" style={{ marginBottom: 16 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
+        <h3 style={{ marginBottom: 0 }}>Answer overview</h3>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          {titles.length > 1 && (
+            <select className="city-select" value={chosen} onChange={(event) => { setTitle(event.target.value); setQuestionIndex(0); }} aria-label="Survey">
+              {titles.map((name) => <option key={name} value={name}>{name}</option>)}
+            </select>
+          )}
+          {questions.length > 0 && (
+            <select className="city-select" value={safeIndex} onChange={(event) => setQuestionIndex(Number(event.target.value))} aria-label="Question">
+              {questions.map((item, index) => <option key={item.label} value={index}>{index + 1}. {item.label}</option>)}
+            </select>
+          )}
+        </div>
+      </div>
+      <p className="rank-note">
+        {rows.length} answer{rows.length === 1 ? '' : 's'} received
+        {question ? `. ${answered} of ${rows.length} answered this question.` : '.'}
+      </p>
+      {!question && <p className="rank-note">No questions yet. Upload a survey from the menu.</p>}
+      {question && choices.length === 0 && <p className="rank-note">This question has no choices yet. Put the answers in the next columns of the Excel file, then upload it again.</p>}
+      {choices.length > 0 && (
+        <div className="vbar-chart" aria-label={question.label}>
+          {choices.map(([label, count], index) => {
+            const pct = answered > 0 ? Math.round((count / answered) * 100) : 0;
+            const barPx = count === 0 ? 6 : Math.max(Math.round((count / maxCount) * 176), 14);
+            return (
+              <div key={label} className="vbar-col">
+                <div className="vbar-val">{pct}%</div>
+                <div className="vbar-rect" style={{ height: `${barPx}px`, background: ANSWER_COLORS[index % ANSWER_COLORS.length] }} />
+                <div className="vbar-name" title={`${label}: ${count}`}>{label}</div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function SurveysTable({ surveys, templates = [], search = '', city = '' }) {
   const page = usePagedRows(surveys, `${city}|${search}`);
   return (
-    <div className="card">
+    <>
+      <SurveyOverview surveys={surveys} templates={templates} />
+      <div className="card">
       <h3>Survey answers</h3>
       <div className="table-wrap">
         <table>
@@ -679,6 +774,7 @@ export function SurveysTable({ surveys, search = '', city = '' }) {
       </div>
       <ListPager state={page} />
     </div>
+    </>
   );
 }
 

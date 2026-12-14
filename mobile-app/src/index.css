@@ -421,6 +421,17 @@ h1, h2, h3, .page-title {
   gap: 10px;
 }
 
+.choice-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.choice-pills .pill-option {
+  flex: 1 1 30%;
+  min-width: 88px;
+}
+
 .pill-group {
   display: grid;
   grid-template-columns: repeat(3, 1fr);

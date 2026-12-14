@@ -569,7 +569,7 @@ export default function HQSetupConsole({
         <div className="card">
           <h3>Survey questions</h3>
           <p style={{ fontSize: 13, color: '#4b5563', marginBottom: 12 }}>
-            Upload an Excel or CSV file, or type the questions below. In the file, put the question in one column and the choices in the next, separated by commas. Add a Survey column when the file has more than one survey. The phone shows the questions the next time it is online.
+            Upload an Excel or CSV file, or type the questions below. Put the question in one column and the answers to choose in the next, separated by commas. The phone shows those answers as buttons the next time it is online.
           </p>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', marginBottom: 14 }}>
             <button className="btn-sm-green" type="button" onClick={downloadSurveySample} style={{ background: '#fffaf0', color: '#14110e' }}>Download sample</button>
@@ -588,17 +588,30 @@ export default function HQSetupConsole({
               <thead><tr><th>Survey</th><th>Questions</th><th style={{ width: 70 }}></th></tr></thead>
               <tbody>
                 {surveyPage.pageRows.map((row) => {
-                  let count = 0;
+                  let questions = [];
                   try {
                     const parsed = typeof row.questions === 'string' ? JSON.parse(row.questions) : row.questions;
-                    count = Array.isArray(parsed) ? parsed.length : 0;
+                    questions = Array.isArray(parsed) ? parsed : [];
                   } catch {
-                    count = 0;
+                    questions = [];
                   }
                   return (
                     <tr key={row.id}>
                       <td><strong>{row.title}</strong></td>
-                      <td>{count}</td>
+                      <td>
+                        {questions.length === 0 && 'No questions'}
+                        {questions.slice(0, 6).map((question, index) => {
+                          const label = typeof question === 'string' ? question : question?.label;
+                          const options = Array.isArray(question?.options) ? question.options.filter(Boolean) : [];
+                          return (
+                            <div key={`${label}-${index}`} style={{ fontSize: 13, marginBottom: 4 }}>
+                              {index + 1}. {label}
+                              {options.length ? ` — ${options.join(', ')}` : ''}
+                            </div>
+                          );
+                        })}
+                        {questions.length > 6 && <div style={{ fontSize: 12, color: '#6b7280' }}>+ {questions.length - 6} more</div>}
+                      </td>
                       <td><button className="btn-del" type="button" onClick={() => delItem(`/api/admin/surveys/${row.id}`)}><Trash2 size={14} /></button></td>
                     </tr>
                   );

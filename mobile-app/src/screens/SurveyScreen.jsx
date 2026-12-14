@@ -65,7 +65,7 @@ export default function SurveyScreen({ agent, farmers, surveyTemplates = [], onS
   const handleFinish = async () => {
     if (saving) return;
     if (!farmerCode || !selectedTitle) {
-      alert('Please go back to Page 1 and select a Farmer and an HQ Survey.');
+      alert('Choose the farmer and the survey first.');
       return;
     }
 
@@ -230,16 +230,18 @@ export default function SurveyScreen({ agent, farmers, surveyTemplates = [], onS
               <div className="form-group" key={`${globalNum}-${qObj.label}`}>
                 <label>{globalNum}. {qObj.label}</label>
                 {opts.length > 0 ? (
-                  <select
-                    className="form-select"
-                    value={answers[qObj.label] || ''}
-                    onChange={(e) => setAnswers({ ...answers, [qObj.label]: e.target.value })}
-                  >
-                    <option value="">-- Select Answer --</option>
+                  <div className="choice-pills">
                     {opts.map((opt) => (
-                      <option key={opt} value={opt}>{opt}</option>
+                      <button
+                        type="button"
+                        key={opt}
+                        className={`pill-option ${answers[qObj.label] === opt ? 'active' : ''}`}
+                        onClick={() => setAnswers({ ...answers, [qObj.label]: opt })}
+                      >
+                        {opt}
+                      </button>
                     ))}
-                  </select>
+                  </div>
                 ) : (
                   <input
                     className="form-input"

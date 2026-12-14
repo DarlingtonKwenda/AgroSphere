@@ -80,7 +80,6 @@ export default function App() {
     return getRecordDateStr(start);
   });
   const [toDate, setToDate] = useState(() => getRecordDateStr(new Date()));
-  const [lastUpdated, setLastUpdated] = useState('');
   const [connError, setConnError] = useState('');
 
   const [data, setData] = useState({
@@ -142,7 +141,6 @@ export default function App() {
       const json = await res.json();
       if (json && json.analytics) {
         setData(json);
-        setLastUpdated(new Date().toLocaleTimeString());
         setConnError('');
       }
     } catch {
@@ -453,10 +451,6 @@ export default function App() {
               </>
             )}
 
-            <span className="live-badge">
-              {connError ? 'Offline' : `Live${lastUpdated ? ` · ${lastUpdated}` : ''}`}
-            </span>
-
             <div className="search-box">
               <Search size={16} color="#6b7280" />
               <input
@@ -526,7 +520,14 @@ export default function App() {
         {tab === 'training' && <TrainingTable trainings={trainingsFiltered} search={search} city={selectedCity} />}
         {tab === 'activities' && <FieldActivitiesTable activities={activitiesFiltered} search={search} city={selectedCity} />}
         {tab === 'contracts' && <ContractsTable contracts={contractsFiltered} search={search} city={selectedCity} />}
-        {tab === 'surveys' && <SurveysTable surveys={surveysFiltered} search={search} city={selectedCity} />}
+        {tab === 'surveys' && (
+          <SurveysTable
+            surveys={surveysFiltered}
+            templates={config.surveyTemplates || []}
+            search={search}
+            city={selectedCity}
+          />
+        )}
         {tab === 'processing' && <ProcessingTable steps={processingFiltered} search={search} city={selectedCity} />}
       </main>
     </div>
