@@ -9,6 +9,7 @@ import {
   Package,
   Sprout,
   ClipboardList,
+  Factory,
 } from 'lucide-react';
 function KpiCard({ label, value, sub, icon: Icon, tone }) {
   return (
@@ -112,6 +113,23 @@ export default function TabKpis({ tab, data }) {
         <KpiCard label="Farmers Trained" value={uniqueTrainedFarmers} sub="Unique farmers reached" icon={Users} color="#6e7330" />
         <KpiCard label="Topics Taught" value={uniqueTopics} sub="From HQ curriculum" icon={CheckCircle} color="#6e7330" />
         <KpiCard label="Active Trainers" value={uniqueTrainers} sub="Field officers conducting sessions" icon={GraduationCap} color="#d97706" />
+      </div>
+    );
+  }
+
+  if (tab === 'processing') {
+    const steps = data.processingSteps || [];
+    const sum = (id, field) => steps.filter((row) => row.step === id).reduce((total, row) => total + Number(row[field] || 0), 0);
+    const loaded = sum('loading', 'qty_in');
+    const offloaded = sum('offloading', 'qty_in');
+    const oil = sum('oil', 'qty_out');
+    const exported = steps.filter((row) => row.step === 'export').length;
+    return (
+      <div className="kpi-grid">
+        <KpiCard label="Loaded" value={`${loaded.toFixed(1)} kg`} sub="Crop put on a vehicle" icon={Factory} color="#6e7330" />
+        <KpiCard label="Offloaded" value={`${offloaded.toFixed(1)} kg`} sub="Crop taken off a vehicle" icon={Scale} color="#6e7330" />
+        <KpiCard label="Oil collected" value={`${oil.toFixed(1)} L`} sub="From oil extraction" icon={Package} color="#b06820" />
+        <KpiCard label="Exports" value={exported} sub="Goods sent out" icon={CheckCircle} color="#6e7330" />
       </div>
     );
   }

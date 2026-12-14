@@ -64,6 +64,7 @@ export async function getPendingCount() {
     db.trainings.where('syncStatus').equals('pending').count(),
     db.surveys.where('syncStatus').equals('pending').count(),
     db.processing.where('syncStatus').equals('pending').count(),
+    db.processing_steps.where('syncStatus').equals('pending').count(),
     db.agg_loadings.where('syncStatus').equals('pending').count(),
     db.agg_offloads.where('syncStatus').equals('pending').count(),
     db.agg_cleanings.where('syncStatus').equals('pending').count(),
@@ -80,7 +81,7 @@ export async function syncPendingData() {
     return { status: 'offline', syncedCount: 0 };
   }
 
-  const [farmers, mappings, purchases, inputSupplies, trainings, surveys, processing, loadings, offloads, cleanings, extractions, dispatches, fieldActivities, contracts] = await Promise.all([
+  const [farmers, mappings, purchases, inputSupplies, trainings, surveys, processing, processSteps, loadings, offloads, cleanings, extractions, dispatches, fieldActivities, contracts] = await Promise.all([
     db.farmers.where('syncStatus').equals('pending').toArray(),
     db.mappings.where('syncStatus').equals('pending').toArray(),
     db.purchases.where('syncStatus').equals('pending').toArray(),
@@ -88,6 +89,7 @@ export async function syncPendingData() {
     db.trainings.where('syncStatus').equals('pending').toArray(),
     db.surveys.where('syncStatus').equals('pending').toArray(),
     db.processing.where('syncStatus').equals('pending').toArray(),
+    db.processing_steps.where('syncStatus').equals('pending').toArray(),
     db.agg_loadings.where('syncStatus').equals('pending').toArray(),
     db.agg_offloads.where('syncStatus').equals('pending').toArray(),
     db.agg_cleanings.where('syncStatus').equals('pending').toArray(),
@@ -105,6 +107,7 @@ export async function syncPendingData() {
     trainings.length +
     surveys.length +
     processing.length +
+    processSteps.length +
     loadings.length +
     offloads.length +
     cleanings.length +
@@ -129,6 +132,7 @@ export async function syncPendingData() {
         trainings,
         surveys,
         processing,
+        processSteps,
         loadings,
         offloads,
         cleanings,
@@ -151,6 +155,7 @@ export async function syncPendingData() {
         db.trainings.where('syncStatus').equals('pending').modify({ syncStatus: 'synced' }),
         db.surveys.where('syncStatus').equals('pending').modify({ syncStatus: 'synced' }),
         db.processing.where('syncStatus').equals('pending').modify({ syncStatus: 'synced' }),
+        db.processing_steps.where('syncStatus').equals('pending').modify({ syncStatus: 'synced' }),
         db.agg_loadings.where('syncStatus').equals('pending').modify({ syncStatus: 'synced' }),
         db.agg_offloads.where('syncStatus').equals('pending').modify({ syncStatus: 'synced' }),
         db.agg_cleanings.where('syncStatus').equals('pending').modify({ syncStatus: 'synced' }),

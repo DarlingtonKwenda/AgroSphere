@@ -22,6 +22,7 @@ import {
   MapPin,
   Smartphone,
   Package,
+  Factory,
 } from 'lucide-react';
 import { API_URL } from './config';
 import { api } from './api';
@@ -29,6 +30,7 @@ import AdminLogin from './components/AdminLogin';
 import AdminUsers, { PasswordChange } from './components/AdminUsers';
 import ExcelExportBar from './components/ExcelExportBar';
 import { filterByDateRange, getRecordDateStr } from './utils/exportExcel';
+import { PROCESS_LINES } from './utils/processLines';
 import ExcelImportPage from './components/ExcelImportPage';
 import TabKpis from './components/TabKpis';
 import OverviewSection from './components/Charts';
@@ -42,6 +44,7 @@ import {
   FieldActivitiesTable,
   ContractsTable,
   SurveysTable,
+  ProcessingTable,
 } from './components/DataTables';
 
 function workingCityOf(user) {
@@ -215,12 +218,13 @@ export default function App() {
 
   const q = search.toLowerCase();
   const match = (obj) => JSON.stringify(obj).toLowerCase().includes(q);
-  const cropOf = (row) => String(row?.produce_name || row?.crop_name || row?.crop || row?.processed_product || '').trim();
+  const cropOf = (row) => String(row?.produce_name || row?.crop_name || row?.crop || row?.raw_crop || row?.processed_product || '').trim();
   const sameProduct = (row) => selectedProduct === 'ALL' || cropOf(row).toLowerCase() === selectedProduct.toLowerCase();
   const productNames = [...new Set([
     ...(config.products || []).map((item) => item.name),
     ...(data.purchases || []).map((item) => item.produce_name),
     ...(data.cleanings || []).map((item) => item.produce_name),
+    ...PROCESS_LINES.map((line) => line.crop),
   ].filter(Boolean))].sort((a, b) => a.localeCompare(b));
   const scopedPurchases = (data.purchases || []).filter(sameProduct);
   const cropFarmers = new Set(scopedPurchases.map((item) => item.farmer_code).filter(Boolean));
@@ -242,6 +246,8 @@ export default function App() {
     fieldActivities: byDate(linkedToCrop(data.fieldActivities || []), (row) => row.activity_date || row.created_at),
     contracts: byDate(linkedToCrop(data.contracts || []), (row) => row.signed_at || row.created_at),
     surveys: byDate(linkedToCrop(data.surveys || []), (row) => row.created_at),
+    processing: byDate((data.processing || []).filter(sameProduct), (row) => row.worked_on || row.created_at),
+    processingSteps: byDate((data.processingSteps || []).filter(sameProduct), (row) => row.worked_on || row.created_at),
     loadings: byDate((data.loadings || []).filter(sameProduct), (row) => row.loaded_at || row.created_at),
     offloads: byDate((data.offloads || []).filter(sameProduct), (row) => row.created_at),
     cleanings: byDate((data.cleanings || []).filter(sameProduct), (row) => row.cleaned_at || row.created_at),
@@ -270,6 +276,7 @@ export default function App() {
   const activitiesFiltered = scoped.fieldActivities.filter(match);
   const contractsFiltered = (scoped.contracts || []).filter(match);
   const surveysFiltered = (scoped.surveys || []).filter(match);
+  const processingFiltered = (scoped.processingSteps || []).filter(match);
 
   const farmerTotals = {};
   for (const p of scoped.purchases) {
@@ -299,6 +306,7 @@ export default function App() {
     { id: 'activities', label: 'Field work', icon: ClipboardList },
     { id: 'contracts', label: 'Contracts', icon: FileSignature },
     { id: 'surveys', label: 'Surveys', icon: ListChecks },
+    { id: 'processing', label: 'Processing', icon: Factory },
   ];
 
   if (!authReady) {
@@ -519,6 +527,7 @@ export default function App() {
         {tab === 'activities' && <FieldActivitiesTable activities={activitiesFiltered} search={search} city={selectedCity} />}
         {tab === 'contracts' && <ContractsTable contracts={contractsFiltered} search={search} city={selectedCity} />}
         {tab === 'surveys' && <SurveysTable surveys={surveysFiltered} search={search} city={selectedCity} />}
+        {tab === 'processing' && <ProcessingTable steps={processingFiltered} search={search} city={selectedCity} />}
       </main>
     </div>
   );

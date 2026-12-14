@@ -15,6 +15,7 @@ import {
   ClipboardList,
   FileSignature,
   ListChecks,
+  Factory,
 } from 'lucide-react';
 import { db } from './db';
 import { getPendingCount, syncPendingData, API_URL } from './sync';
@@ -29,6 +30,7 @@ import TrainingScreen from './screens/TrainingScreen';
 import FieldActivitiesScreen from './screens/FieldActivitiesScreen';
 import ContractScreen from './screens/ContractScreen';
 import SurveyScreen from './screens/SurveyScreen';
+import ProcessingScreen from './screens/ProcessingScreen';
 import { isFinalHubName } from './aggregation';
 import { placeSnapshot, saveDirectory } from './offlineLogin';
 
@@ -359,6 +361,9 @@ export default function App() {
                 <button className="drawer-item" onClick={() => navigate('surveys')}>
                   <ListChecks size={18} /> Survey
                 </button>
+                <button className="drawer-item" onClick={() => navigate('processing')}>
+                  <Factory size={18} /> Processing
+                </button>
               </>
             )}
             <div style={{ marginTop: 'auto', borderTop: '1px solid rgba(255,255,255,0.15)', paddingTop: 12 }}>
@@ -516,6 +521,13 @@ export default function App() {
             agent={agent}
             farmers={farmersList}
             surveyTemplates={surveyTemplates || []}
+            onSaved={handleAfterSave}
+            openHistory={entryMode === 'history'}
+          />
+        )}
+        {screen === 'processing' && (
+          <ProcessingScreen
+            agent={agent}
             onSaved={handleAfterSave}
             openHistory={entryMode === 'history'}
           />

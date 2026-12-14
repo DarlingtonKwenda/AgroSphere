@@ -339,19 +339,24 @@ export function exportDatasetToExcel({ dataset, data, cityFilter, rangeMode, fro
   }
 
   if (dataset === 'processing') {
-    const rows = filterByDateRange(data.processing || [], (r) => r.updated_at || r.created_at, rangeMode, fromDate, toDate);
+    const rows = filterByDateRange(data.processingSteps || [], (r) => r.worked_on || r.created_at, rangeMode, fromDate, toDate);
     downloadExcelCsv(
       `OrganicAfrica_Processing_${cityTag}_${dateTag}.csv`,
-      ['Date', 'Processing Center', 'Batch Code', 'Source Bag Code', 'Processed Product', 'Farmer Code', 'City', 'Quality Status', 'Issue Note', 'Intake', 'Grading', 'Extraction', 'Packaged', 'Output Qty', 'Unit', 'GMB Dispatched'],
+      ['Date', 'Step', 'Code', 'District', 'Crop', 'Kg in', 'Amount out', 'Unit', 'Vehicle', 'From', 'To', 'Note', 'Recorded by'],
       rows.map((pr) => [
-        getRecordDateStr(pr.updated_at || pr.created_at),
-        pr.processing_center || 'Central Processing Center',
-        pr.batch_code, pr.bag_code || '', pr.processed_product || '', pr.farmer_code || '', pr.city || '',
-        pr.bag_status || 'OK', pr.issue_note || '',
-        pr.intake_weighing ? 'Yes' : 'No', pr.quality_grading ? 'Yes' : 'No',
-        pr.milling_drying ? 'Yes' : 'No', pr.packaging ? 'Yes' : 'No',
-        Number(pr.package_weight_kg || 0).toFixed(2), pr.package_unit || 'kg',
-        pr.dispatch_gmb ? 'Yes' : 'No',
+        getRecordDateStr(pr.worked_on || pr.created_at),
+        pr.step || '',
+        pr.ref_code || '',
+        pr.city || '',
+        pr.crop || '',
+        Number(pr.qty_in || 0).toFixed(2),
+        Number(pr.qty_out || 0).toFixed(2),
+        pr.unit_out || 'kg',
+        pr.vehicle_plate || '',
+        pr.place_from || '',
+        pr.place_to || '',
+        pr.notes || '',
+        pr.recorded_by || '',
       ])
     );
     return rows.length;

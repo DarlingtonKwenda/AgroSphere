@@ -207,6 +207,11 @@ async function initDatabase() {
     'ALTER TABLE farmer_contracts ADD COLUMN photo_jpeg MEDIUMTEXT NULL',
     'ALTER TABLE farmers ADD COLUMN farmer_type VARCHAR(20) NULL',
     'ALTER TABLE farmers ADD COLUMN certifications TEXT NULL',
+    'ALTER TABLE processing_batches ADD COLUMN raw_crop VARCHAR(80) NULL',
+    'ALTER TABLE processing_batches ADD COLUMN raw_weight_kg DECIMAL(10, 2) DEFAULT 0',
+    'ALTER TABLE processing_batches ADD COLUMN steps_done TEXT NULL',
+    'ALTER TABLE processing_batches ADD COLUMN recorded_by VARCHAR(100) NULL',
+    'ALTER TABLE processing_batches ADD COLUMN worked_on VARCHAR(40) NULL',
   ];
 
   for (const sql of alters) {
@@ -254,6 +259,31 @@ async function initDatabase() {
       file_url VARCHAR(255) NOT NULL,
       file_size_mb DECIMAL(10, 2) DEFAULT 0,
       uploaded_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    )
+  `);
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS processing_steps (
+      id INT AUTO_INCREMENT PRIMARY KEY,
+      client_uuid VARCHAR(64) NOT NULL UNIQUE,
+      step VARCHAR(30) NOT NULL,
+      city VARCHAR(100) NULL,
+      crop VARCHAR(100) NULL,
+      ref_code VARCHAR(40) NULL,
+      loading_uuid VARCHAR(64) NULL,
+      qty_in DECIMAL(12, 2) DEFAULT 0,
+      unit_in VARCHAR(20) DEFAULT 'kg',
+      qty_out DECIMAL(12, 2) DEFAULT 0,
+      unit_out VARCHAR(20) DEFAULT 'kg',
+      vehicle_plate VARCHAR(30) NULL,
+      place_from VARCHAR(120) NULL,
+      place_to VARCHAR(120) NULL,
+      worked_on VARCHAR(40) NULL,
+      notes TEXT NULL,
+      recorded_by VARCHAR(100) NULL,
+      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+      INDEX idx_step_city (city),
+      INDEX idx_step_kind (step)
     )
   `);
 
@@ -1553,6 +1583,7 @@ app.post('/api/sync', async (req, res) => {
     purchases = [],
     trainings = [],
     processing = [],
+    processSteps = [],
     inputSupplies = [],
     loadings = [],
     offloads = [],
@@ -1690,23 +1721,33 @@ app.post('/api/sync', async (req, res) => {
     }
 
     for (const pr of processing) {
+      if (!pr.client_uuid || !pr.batch_code) continue;
       await conn.query(
         `INSERT INTO processing_batches 
-         (client_uuid, batch_code, bag_code, farmer_code, city, processing_center, processed_product, intake_weighing, quality_grading, milling_drying, packaging, package_weight_kg, package_unit, dispatch_gmb, bag_status, issue_note)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         (client_uuid, batch_code, bag_code, farmer_code, city, processing_center, processed_product, intake_weighing, quality_grading, milling_drying, packaging, package_weight_kg, package_unit, dispatch_gmb, bag_status, issue_note, raw_crop, raw_weight_kg, steps_done, recorded_by, worked_on)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON DUPLICATE KEY UPDATE
            bag_code = VALUES(bag_code), processing_center = VALUES(processing_center),
            processed_product = VALUES(processed_product), intake_weighing = VALUES(intake_weighing),
            quality_grading = VALUES(quality_grading), milling_drying = VALUES(milling_drying),
            packaging = VALUES(packaging), package_weight_kg = VALUES(package_weight_kg),
            package_unit = VALUES(package_unit), dispatch_gmb = VALUES(dispatch_gmb),
-           bag_status = VALUES(bag_status), issue_note = VALUES(issue_note)`,
+           bag_status = VALUES(bag_status), issue_note = VALUES(issue_note),
+           raw_crop = VALUES(raw_crop), raw_weight_kg = VALUES(raw_weight_kg),
+           steps_done = VALUES(steps_done), recorded_by = VALUES(recorded_by),
+           worked_on = VALUES(worked_on)`,
         [
           pr.client_uuid, pr.batch_code, pr.bag_code || null, pr.farmer_code || '', pr.city || '',
-          pr.processing_center || 'Central Processing Center', pr.processed_product || 'Rosella Oil',
-          pr.intake_weighing ? 1 : 0, pr.quality_grading ? 1 : 0, pr.milling_drying ? 1 : 0,
-          pr.packaging ? 1 : 0, pr.package_weight_kg || 0, pr.package_unit || 'kg',
+          pr.processing_center || pr.city || '', pr.processed_product || '',
+          Number(pr.raw_weight_kg || 0) > 0 ? 1 : (pr.intake_weighing ? 1 : 0),
+          pr.quality_grading ? 1 : 0,
+          Number(pr.package_weight_kg || 0) > 0 ? 1 : (pr.milling_drying ? 1 : 0),
+          Number(pr.package_weight_kg || 0) > 0 ? 1 : (pr.packaging ? 1 : 0),
+          pr.package_weight_kg || 0, pr.package_unit || 'kg',
           pr.dispatch_gmb ? 1 : 0, pr.bag_status || 'OK', pr.issue_note || null,
+          pr.raw_crop || '', pr.raw_weight_kg || 0,
+          typeof pr.steps_done === 'string' ? pr.steps_done : JSON.stringify(pr.steps_done || []),
+          pr.recorded_by || '', pr.worked_on || '',
         ]
       );
 
@@ -1720,6 +1761,31 @@ app.post('/api/sync', async (req, res) => {
       }
 
       syncedUuids.push(pr.client_uuid);
+    }
+
+    for (const step of processSteps) {
+      if (!step.client_uuid || !step.step) continue;
+      await conn.query(
+        `INSERT INTO processing_steps
+         (client_uuid, step, city, crop, ref_code, loading_uuid, qty_in, unit_in, qty_out, unit_out, vehicle_plate, place_from, place_to, worked_on, notes, recorded_by)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON DUPLICATE KEY UPDATE
+           crop = VALUES(crop), qty_in = VALUES(qty_in), qty_out = VALUES(qty_out),
+           unit_out = VALUES(unit_out), vehicle_plate = VALUES(vehicle_plate),
+           place_from = VALUES(place_from), place_to = VALUES(place_to),
+           worked_on = VALUES(worked_on), notes = VALUES(notes),
+           loading_uuid = VALUES(loading_uuid),
+           recorded_by = COALESCE(NULLIF(VALUES(recorded_by), ''), recorded_by)`,
+        [
+          step.client_uuid, String(step.step).slice(0, 30), step.city || '', step.crop || '',
+          step.ref_code || '', step.loading_uuid || '',
+          cleanNumber(step.qty_in), step.unit_in || 'kg', cleanNumber(step.qty_out), step.unit_out || 'kg',
+          String(step.vehicle_plate || '').trim().toUpperCase(),
+          step.place_from || '', step.place_to || '',
+          step.worked_on || '', step.notes || '', step.recorded_by || '',
+        ]
+      );
+      syncedUuids.push(step.client_uuid);
     }
 
     for (const l of loadings) {
@@ -2035,6 +2101,10 @@ app.get('/api/dashboard', async (req, res) => {
       ? await pool.query('SELECT * FROM processing_batches WHERE city = ? ORDER BY updated_at DESC', [city])
       : await pool.query('SELECT * FROM processing_batches ORDER BY updated_at DESC');
 
+    const [processingSteps] = hasCity
+      ? await pool.query('SELECT * FROM processing_steps WHERE city = ? ORDER BY created_at DESC', [city])
+      : await pool.query('SELECT * FROM processing_steps ORDER BY created_at DESC');
+
     const aggregation = await fetchAggregation(hasCity ? city : null);
     const buyerFloats = await fetchFloats(hasCity ? city : 'ALL');
     const [cities] = await pool.query('SELECT DISTINCT city FROM locations WHERE city IS NOT NULL AND city <> "" ORDER BY city');
@@ -2063,6 +2133,7 @@ app.get('/api/dashboard', async (req, res) => {
       trainings,
       fieldActivities,
       processing,
+      processingSteps,
       buyerFloats,
       contracts,
       surveys,

@@ -28,3 +28,7 @@ db.version(5).stores({
 db.version(6).stores({
   contracts: '++id, client_uuid, farmer_code, city, syncStatus',
 });
+
+db.version(7).stores({
+  processing_steps: '++id, client_uuid, step, loading_uuid, city, syncStatus',
+});

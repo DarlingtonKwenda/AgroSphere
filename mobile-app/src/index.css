@@ -655,6 +655,83 @@ h1, h2, h3, .page-title {
   text-align: left;
 }
 
+.text-link {
+  border: 0;
+  background: transparent;
+  color: #6e7330;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  padding: 0;
+}
+
+.process-pick {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.process-pick button {
+  text-align: left;
+  border: 1px solid #d9dcc8;
+  background: #fff;
+  padding: 12px;
+  cursor: pointer;
+  border-radius: 0;
+}
+
+.process-pick button.on {
+  border-color: #6e7330;
+  border-top: 4px solid #6e7330;
+  background: #f7f8f2;
+}
+
+.process-pick strong {
+  display: block;
+  font-size: 16px;
+  color: #14110e;
+}
+
+.process-blurb {
+  display: block;
+  margin-top: 2px;
+  font-size: 12px;
+  color: #4b5563;
+  font-weight: 500;
+}
+
+.process-path {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.process-step {
+  font-size: 12px;
+  font-weight: 700;
+  color: #3e4216;
+  background: #e8ead4;
+  padding: 3px 8px;
+}
+
+.process-checks {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.process-checks label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 700;
+  color: #14110e;
+}
+
 .success-card {
   background: var(--sheet);
   border: 2px solid var(--ink);

@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { parseJsonSafe } from '../config';
 import { api } from '../api';
 import { getRecordDateStr } from '../utils/exportExcel';
+import { PROCESS_STEPS, stepById } from '../utils/processLines';
 import FarmShapeModal from './FarmShapeModal';
 import ListPager, { usePagedRows } from './ListPager';
 
@@ -450,98 +451,92 @@ export function FieldActivitiesTable({ activities, search = '', city = '' }) {
   );
 }
 
-/* ================= 5. PROCESSING & PACKAGING TABLE ================= */
-export function ProcessingTable({ processing, search = '', city = '' }) {
-  const [centerFilter, setCenterFilter] = useState('ALL');
-  const [qualityFilter, setQualityFilter] = useState('ALL');
+function qtyText(value, unit) {
+  const qty = Number(value || 0);
+  return `${qty.toFixed(qty % 1 === 0 ? 0 : 1)} ${unit}`;
+}
 
-  const centers = [...new Set(processing.map((p) => p.processing_center || 'Central Processing Center'))];
-  const filtered = processing.filter((pr) => {
-    const center = pr.processing_center || 'Central Processing Center';
-    if (centerFilter !== 'ALL' && center !== centerFilter) return false;
-    if (qualityFilter === 'Error' && pr.bag_status !== 'Error') return false;
-    if (qualityFilter === 'OK' && pr.bag_status === 'Error') return false;
-    return true;
-  });
-
-  const centerStats = {};
-  for (const pr of filtered) {
-    const center = pr.processing_center || 'Central Processing Center';
-    if (!centerStats[center]) centerStats[center] = { name: center, batches: 0, dispatched: 0, outputQty: 0, issues: 0 };
-    centerStats[center].batches += 1;
-    if (pr.dispatch_gmb) centerStats[center].dispatched += 1;
-    if (pr.bag_status === 'Error') centerStats[center].issues += 1;
-    centerStats[center].outputQty += Number(pr.package_weight_kg || 0);
+function stepAmount(row) {
+  if (row.step === 'export') return qtyText(row.qty_out, row.unit_out || 'kg');
+  if (row.step === 'oil') {
+    const inn = qtyText(row.qty_in, 'kg');
+    const out = Number(row.qty_out || 0) > 0 ? qtyText(row.qty_out, 'L') : '';
+    return [inn && `${inn} in`, out && `${out} oil`].filter(Boolean).join(' · ');
   }
-  const centerRows = Object.values(centerStats);
-  const processingKey = `${city}|${search}|${centerFilter}|${qualityFilter}`;
-  const centerPage = usePagedRows(centerRows, processingKey);
-  const batchPage = usePagedRows(filtered, processingKey);
+  if (row.step === 'cracking' || row.step === 'cleaning') {
+    const inn = qtyText(row.qty_in, 'kg');
+    const out = Number(row.qty_out || 0) > 0 ? qtyText(row.qty_out, 'kg') : '';
+    return [inn && `${inn} in`, out && `${out} out`].filter(Boolean).join(' · ');
+  }
+  return qtyText(row.qty_in, 'kg');
+}
+
+/* ================= 5. PROCESSING ================= */
+export function ProcessingTable({ steps = [], search = '', city = '' }) {
+  const [stepFilter, setStepFilter] = useState('ALL');
+  const filtered = steps.filter((row) => stepFilter === 'ALL' || row.step === stepFilter);
+  const page = usePagedRows(filtered, `${city}|${search}|${stepFilter}`);
 
   return (
     <>
-      <div className="card">
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10, marginBottom: 14 }}>
-          <h3 style={{ marginBottom: 0 }}>Output by Processing Center</h3>
-          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-            <select className="city-select" value={centerFilter} onChange={(e) => setCenterFilter(e.target.value)}>
-              <option value="ALL">All Centers</option>
-              {centers.map((c) => <option key={c} value={c}>{c}</option>)}
-            </select>
-            <select className="city-select" value={qualityFilter} onChange={(e) => setQualityFilter(e.target.value)}>
-              <option value="ALL">All Quality</option><option value="OK">Good Only</option><option value="Error">⚠️ Issues Only</option>
-            </select>
-          </div>
-        </div>
-
-        <div className="table-wrap">
-          <table>
-            <thead><tr><th>Processing Center</th><th>Batches</th><th>Dispatched</th><th>Quality Issues</th><th>Total Output</th></tr></thead>
-            <tbody>
-              {centerPage.pageRows.map((c) => (
-                <tr key={c.name}>
-                  <td><strong>{c.name}</strong></td><td>{c.batches}</td><td><span className="badge badge-green">{c.dispatched}</span></td>
-                  <td><span className={`badge ${c.issues > 0 ? 'badge-red' : 'badge-gray'}`}>{c.issues}</span></td>
-                  <td><strong>{c.outputQty.toFixed(1)}</strong> ({(c.outputQty / 1000).toFixed(3)} t)</td>
-                </tr>
-              ))}
-              {centerRows.length === 0 && <tr><td colSpan="5">No processing batches match those filters.</td></tr>}
-            </tbody>
-          </table>
-        </div>
-        <ListPager state={centerPage} />
+      <div className="line-board">
+        {PROCESS_STEPS.map((item) => {
+          const rows = steps.filter((row) => row.step === item.id);
+          const kg = rows.reduce((sum, row) => sum + Number(item.id === 'export' || item.id === 'oil' ? row.qty_out : row.qty_in || 0), 0);
+          return (
+            <button
+              key={item.id}
+              type="button"
+              className={`line-card ${stepFilter === item.id ? 'on' : ''}`}
+              onClick={() => setStepFilter(stepFilter === item.id ? 'ALL' : item.id)}
+            >
+              <strong>{item.title}</strong>
+              <div className="line-path">{item.sub}</div>
+              <div className="line-qty">{rows.length} record{rows.length === 1 ? '' : 's'}</div>
+              <div className="line-count">{qtyText(kg, item.unit)} {item.id === 'oil' || item.id === 'export' ? 'out' : 'recorded'}</div>
+            </button>
+          );
+        })}
       </div>
 
       <div className="card">
-        <h3>Processing and packaging</h3>
+        <h3>{stepFilter === 'ALL' ? 'All steps' : stepById(stepFilter)?.title}</h3>
         <div className="table-wrap">
           <table>
             <thead>
-              <tr><th>Date</th><th>Processing Center</th><th>Batch Code</th><th>Source Bag Code</th><th>Processed Product</th><th>Farmer Code</th><th>Quality</th><th>Intake</th><th>Grading</th><th>Extraction</th><th>Packaged</th><th>Output Qty</th><th>GMB</th></tr>
+              <tr>
+                <th>Date</th>
+                <th>District</th>
+                <th>Step</th>
+                <th>Code</th>
+                <th>Crop</th>
+                <th>Amount</th>
+                <th>Vehicle</th>
+                <th>From / to</th>
+                <th>Note</th>
+                <th>Recorded by</th>
+              </tr>
             </thead>
             <tbody>
-              {batchPage.pageRows.map((pr) => (
-                <tr key={pr.id}>
-                  <td>{getRecordDateStr(pr.updated_at || pr.created_at) || '-'}</td>
-                  <td><strong>{pr.processing_center || 'Central Center'}</strong></td>
-                  <td><span className="code-pill">{pr.batch_code}</span></td>
-                  <td>{pr.bag_code ? <span className="code-pill">{pr.bag_code}</span> : '-'}</td>
-                  <td><strong>{pr.processed_product || 'Rosella Oil'}</strong></td>
-                  <td>{pr.farmer_code || '-'}</td>
-                  <td>
-                    <span className={`badge ${pr.bag_status === 'Error' ? 'badge-red' : 'badge-green'}`}>{pr.bag_status === 'Error' ? '⚠️ Issue' : 'Good'}</span>
-                    {pr.issue_note && <div style={{ fontSize: 11, color: '#991b1b', marginTop: 3 }}>{pr.issue_note}</div>}
-                  </td>
-                  <td>{pr.intake_weighing ? '✅' : '⏳'}</td><td>{pr.quality_grading ? '✅' : '⏳'}</td><td>{pr.milling_drying ? '✅' : '⏳'}</td><td>{pr.packaging ? '✅' : '⏳'}</td>
-                  <td><strong>{Number(pr.package_weight_kg || 0).toFixed(1)} {pr.package_unit || 'kg'}</strong></td>
-                  <td><span className={`badge ${pr.dispatch_gmb ? 'badge-green' : 'badge-gray'}`}>{pr.dispatch_gmb ? 'Dispatched' : 'In Progress'}</span></td>
+              {page.pageRows.map((row) => (
+                <tr key={row.client_uuid || row.id}>
+                  <td>{getRecordDateStr(row.worked_on || row.created_at) || '-'}</td>
+                  <td>{row.city || '-'}</td>
+                  <td><strong>{stepById(row.step)?.title || row.step}</strong></td>
+                  <td><span className="code-pill">{row.ref_code || '-'}</span></td>
+                  <td>{row.crop || '-'}</td>
+                  <td>{stepAmount(row) || '-'}</td>
+                  <td>{row.vehicle_plate || '-'}</td>
+                  <td>{[row.place_from, row.place_to].filter(Boolean).join(' → ') || '-'}</td>
+                  <td style={{ maxWidth: 220 }}>{row.notes || '-'}</td>
+                  <td>{row.recorded_by || '-'}</td>
                 </tr>
               ))}
-              {filtered.length === 0 && <tr><td colSpan="13">No processing batches match those filters.</td></tr>}
+              {filtered.length === 0 && <tr><td colSpan="10">Nothing recorded for this step yet.</td></tr>}
             </tbody>
           </table>
         </div>
-        <ListPager state={batchPage} />
+        <ListPager state={page} />
       </div>
     </>
   );
