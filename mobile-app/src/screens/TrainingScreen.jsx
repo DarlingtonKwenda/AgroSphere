@@ -4,6 +4,11 @@ import { API_URL } from '../sync';
 import { makeUuid } from '../utils';
 import MobilePager, { pageOf } from '../components/MobilePager';
 
+function trainingFarmerName(row) {
+  const joined = `${row?.first_name || ''} ${row?.surname || ''}`.trim();
+  return row?.farmer_name || joined || row?.farmer_code || '';
+}
+
 export default function TrainingScreen({ agent, farmers, trainings, onSaved, openHistory = false }) {
   const [viewMode, setViewMode] = useState(openHistory ? 'history' : 'form');
   const [historyList, setHistoryList] = useState([]);
@@ -100,9 +105,12 @@ export default function TrainingScreen({ agent, farmers, trainings, onSaved, ope
     }
 
     for (const code of allCodes) {
+      const farmer = farmers.find((row) => row.farmer_code === code);
+      const farmerName = farmer ? `${farmer.first_name || ''} ${farmer.surname || ''}`.trim() : '';
       await db.trainings.add({
         client_uuid: makeUuid(),
         farmer_code: code,
+        farmer_name: farmerName,
         city: agent.city,
         topic,
         trainer_name: trainerName,
@@ -154,7 +162,8 @@ export default function TrainingScreen({ agent, farmers, trainings, onSaved, ope
                 </span>
               </div>
               <div style={{ fontSize: 13, color: '#374151', marginTop: 4 }}>
-                Farmer: <strong>{t.farmer_code}</strong> • Officer: {t.trainer_name || '-'}
+                Farmer: <strong>{trainingFarmerName(t)}</strong>
+                {trainingFarmerName(t) !== t.farmer_code ? ` • ${t.farmer_code}` : ''} • Officer: {t.trainer_name || '-'}
               </div>
               <div style={{ fontSize: 12, color: '#6b7280', marginTop: 4 }}>
                 Date: {t.training_date || String(t.created_at || '').slice(0, 10)}

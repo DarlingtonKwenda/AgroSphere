@@ -241,11 +241,13 @@ export default function ContractScreen({ agent, farmers = [], onSaved, openHisto
         </div>
         {historyList.length === 0 && <p>No contracts signed here yet.</p>}
         {pageRows.map((row) => (
-          <div key={row.client_uuid} style={{ background: '#fff', border: '2px solid #14110e', padding: '10px 12px', marginBottom: 8 }}>
-            {row.photo_jpeg && <img className="farmer-photo" src={row.photo_jpeg} alt="" />}
-            <strong>{row.farmer_name}</strong>
-            <div style={{ fontSize: 13 }}>{row.farmer_code} · {String(row.signed_at || '').slice(0, 10)}</div>
-            <div style={{ fontSize: 13, color: '#3e4216' }}>{row.syncStatus === 'synced' ? 'Sent to the office' : 'Waiting to sync'}</div>
+          <div key={row.client_uuid} className="contract-history-row">
+            {row.photo_jpeg ? <img className="contract-thumb" src={row.photo_jpeg} alt="" /> : null}
+            <div>
+              <strong>{row.farmer_name}</strong>
+              <div>{row.farmer_code} · {String(row.signed_at || '').slice(0, 10)}</div>
+              <div>{row.syncStatus === 'synced' ? 'Sent to the office' : 'Waiting to sync'}</div>
+            </div>
           </div>
         ))}
         <MobilePager page={histPage} total={historyList.length} onChange={setHistPage} />

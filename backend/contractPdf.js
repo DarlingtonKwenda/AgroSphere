@@ -64,8 +64,10 @@ function imageObject(jpeg) {
   };
 }
 
-function pageObject(contentsId, imageName, imageId) {
-  const image = imageName ? ` /XObject << /${imageName} ${imageId} 0 R >>` : '';
+function pageObject(contentsId, images) {
+  const image = images.length
+    ? ` /XObject << ${images.map((item) => `/${item.name} ${item.id} 0 R`).join(' ')} >>`
+    : '';
   return Buffer.from(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents ${contentsId} 0 R /Resources << /Font << /F1 5 0 R >>${image} >> >>`);
 }
 
@@ -133,54 +135,49 @@ function buildContractPdf(row) {
     lines.push('');
   });
 
-  const signature = imageObject(signatureBuffer(row.signature_jpeg));
-  const photo = imageObject(signatureBuffer(row.photo_jpeg));
-  const text = ['BT', '/F1 16 Tf'];
-  let y = 780;
+  const pictures = [
+    ['Farmer signature', imageObject(signatureBuffer(row.signature_jpeg)), 240, 72],
+    ['Farmer photo', imageObject(signatureBuffer(row.photo_jpeg)), 180, 180],
+  ].filter((item) => item[1]);
+
+  const commands = ['BT', '/F1 16 Tf'];
+  let y = 800;
   lines.forEach((line, index) => {
     const size = index === 0 ? 18 : 11;
-    text.push(`/F1 ${size} Tf`);
-    text.push(`1 0 0 1 48 ${y} Tm (${escapePdfText(line)}) Tj`);
-    y -= index === 0 ? 24 : 14;
+    commands.push(`/F1 ${size} Tf`);
+    commands.push(`1 0 0 1 48 ${y} Tm (${escapePdfText(line)}) Tj`);
+    y -= index === 0 ? 26 : 14;
   });
-  text.push('ET');
+  commands.push('ET');
 
-  const pages = [3];
+  const drawn = [];
+  pictures.forEach(([label, image, maxW, maxH]) => {
+    const room = y - 40;
+    if (room < 64) return;
+    const box = fitBox(image.size, maxW, Math.min(maxH, room - 18));
+    const imageName = `Im${drawn.length + 1}`;
+    y -= 16;
+    commands.push('BT', '/F1 11 Tf', `1 0 0 1 48 ${y} Tm (${escapePdfText(label)}) Tj`, 'ET');
+    y -= box.height + 4;
+    commands.push(`q ${box.width} 0 0 ${box.height} 48 ${y} cm /${imageName} Do Q`);
+    y -= 8;
+    drawn.push(image);
+  });
+
   const objects = [
     null,
     null,
     null,
-    streamObject(text),
+    streamObject(commands),
     Buffer.from('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>'),
   ];
-
-  if (signature) {
-    const box = fitBox(signature.size, 220, 90);
-    const imageY = 48;
-    text.push('BT', '/F1 11 Tf', `1 0 0 1 48 ${imageY + box.height + 16} Tm (Farmer signature) Tj`, 'ET');
-    text.push(`q ${box.width} 0 0 ${box.height} 48 ${imageY} cm /Im1 Do Q`);
-    objects[3] = streamObject(text);
-    objects.push(signature.body);
-    objects[2] = pageObject(4, 'Im1', 6);
-  } else {
-    objects[2] = pageObject(4);
-  }
-
-  if (photo) {
-    const box = fitBox(photo.size, 420, 620);
-    const photoId = objects.length + 1;
-    const contentId = objects.length + 2;
-    const pageId = objects.length + 3;
-    const photoText = [
-      'BT', '/F1 16 Tf', '1 0 0 1 48 790 Tm (Farmer photo) Tj', 'ET',
-      `q ${box.width} 0 0 ${box.height} 48 ${760 - box.height} cm /Im1 Do Q`,
-    ];
-    objects.push(photo.body, streamObject(photoText), pageObject(contentId, 'Im1', photoId));
-    pages.push(pageId);
-  }
-
+  const images = drawn.map((image, index) => {
+    objects.push(image.body);
+    return { name: `Im${index + 1}`, id: objects.length };
+  });
+  objects[2] = pageObject(4, images);
   objects[0] = Buffer.from('<< /Type /Catalog /Pages 2 0 R >>');
-  objects[1] = Buffer.from(`<< /Type /Pages /Kids [${pages.map((id) => `${id} 0 R`).join(' ')}] /Count ${pages.length} >>`);
+  objects[1] = Buffer.from('<< /Type /Pages /Kids [3 0 R] /Count 1 >>');
   return pdfDocument(objects);
 }
 

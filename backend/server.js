@@ -96,6 +96,48 @@ function normalizeBirthDate(value) {
   return '';
 }
 
+function normalizeFarmerType(value) {
+  const text = String(value || '').trim().toLowerCase();
+  if (text === 'organic') return 'Organic';
+  if (text === 'inorganic') return 'Inorganic';
+  if (text === 'both') return 'Both';
+  return '';
+}
+
+function normalizeCertList(value) {
+  const raw = String(value ?? '').trim();
+  if (!raw) return '[]';
+  let parts = [];
+  if (raw.startsWith('[')) {
+    try {
+      const parsed = JSON.parse(raw);
+      parts = Array.isArray(parsed) ? parsed : [];
+    } catch {
+      parts = raw.split(/[,;|\n]/);
+    }
+  } else {
+    parts = raw.split(/[,;|\n]/);
+  }
+  const names = [...new Set(parts.map((item) => String(item).trim()).filter((name) => {
+    const key = name.toLowerCase();
+    return name && key !== 'none' && key !== 'n/a' && key !== '-' && key !== 'no';
+  }))];
+  return JSON.stringify(names);
+}
+
+async function rememberCertifications(conn, json) {
+  let names = [];
+  try {
+    const parsed = JSON.parse(json || '[]');
+    names = Array.isArray(parsed) ? parsed : [];
+  } catch {
+    names = [];
+  }
+  for (const name of names) {
+    await conn.query('INSERT IGNORE INTO certification_catalog (name) VALUES (?)', [name]);
+  }
+}
+
 function recordedBy(row) {
   return String(row?.recorded_by || '').trim().slice(0, 100);
 }
@@ -251,6 +293,7 @@ async function initDatabase() {
     'ALTER TABLE purchases ADD COLUMN lot_code VARCHAR(40) NULL',
     'ALTER TABLE purchases ADD COLUMN buying_time INT NULL',
     'ALTER TABLE trainings ADD COLUMN city VARCHAR(100) NULL',
+    'ALTER TABLE trainings ADD COLUMN farmer_name VARCHAR(160) NULL',
     'ALTER TABLE processing_batches ADD COLUMN city VARCHAR(100) NULL',
     'ALTER TABLE processing_batches ADD COLUMN processing_center VARCHAR(120) NULL',
     'ALTER TABLE processing_batches ADD COLUMN processed_product VARCHAR(120) NULL',
@@ -1474,8 +1517,8 @@ app.post('/api/admin/import', async (req, res) => {
 
         await conn.query(
           `INSERT INTO farmers
-          (client_uuid, farmer_code, first_name, surname, gender, marital_status, date_of_birth, national_id, cell_number, hectares, remarks, ward, city, province, has_bank_details, bank_name, account_number)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          (client_uuid, farmer_code, first_name, surname, gender, marital_status, date_of_birth, national_id, cell_number, hectares, remarks, ward, city, province, has_bank_details, bank_name, account_number, farmer_type, certifications)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
           ON DUPLICATE KEY UPDATE
             first_name = VALUES(first_name), surname = VALUES(surname),
             date_of_birth = COALESCE(NULLIF(VALUES(date_of_birth), ''), date_of_birth),
@@ -1483,15 +1526,19 @@ app.post('/api/admin/import', async (req, res) => {
             hectares = IF(VALUES(hectares) > 0, VALUES(hectares), hectares),
             remarks = COALESCE(NULLIF(VALUES(remarks), ''), remarks),
             ward = COALESCE(NULLIF(VALUES(ward), ''), ward),
-            city = COALESCE(NULLIF(VALUES(city), ''), city)`,
+            city = COALESCE(NULLIF(VALUES(city), ''), city),
+            farmer_type = COALESCE(NULLIF(VALUES(farmer_type), ''), farmer_type),
+            certifications = IF(VALUES(certifications) IN ('', '[]'), certifications, VALUES(certifications))`,
           [
             crypto.randomUUID(), farmerCode, firstName, surname, gender,
             String(r.marital_status || 'Single').trim(), normalizeBirthDate(r.date_of_birth),
             String(r.national_id || 'N/A').trim(), String(r.cell_number || '').trim(),
             hectares, String(r.remarks || '').trim(), wardFormatted, district, province,
             r.bank_name || r.account_number ? 1 : 0, r.bank_name || null, r.account_number || null,
+            normalizeFarmerType(r.farmer_type), normalizeCertList(r.certifications),
           ]
         );
+        await rememberCertifications(conn, normalizeCertList(r.certifications));
         importedFarmers++;
 
         const qty = cleanNumber(r.quantity);
@@ -1543,11 +1590,13 @@ app.post('/api/admin/import', async (req, res) => {
 
         await conn.query(
           `INSERT INTO farmers
-          (client_uuid, farmer_code, first_name, surname, gender, marital_status, date_of_birth, national_id, cell_number, hectares, remarks, ward, city, province, has_bank_details, bank_name, account_number)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          (client_uuid, farmer_code, first_name, surname, gender, marital_status, date_of_birth, national_id, cell_number, hectares, remarks, ward, city, province, has_bank_details, bank_name, account_number, farmer_type, certifications)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
           ON DUPLICATE KEY UPDATE
             first_name = VALUES(first_name), surname = VALUES(surname),
             date_of_birth = COALESCE(NULLIF(VALUES(date_of_birth), ''), date_of_birth),
+            farmer_type = COALESCE(NULLIF(VALUES(farmer_type), ''), farmer_type),
+            certifications = IF(VALUES(certifications) IN ('', '[]'), certifications, VALUES(certifications)),
             ward = VALUES(ward), city = VALUES(city)`,
           [
             crypto.randomUUID(), code, String(r.first_name || 'Group').trim(), String(r.surname || '').trim(),
@@ -1557,8 +1606,10 @@ app.post('/api/admin/import', async (req, res) => {
             cleanNumber(r.hectares), String(r.remarks || '').trim(),
             wardFormatted, city, String(r.province || '').trim(),
             r.bank_name || r.account_number ? 1 : 0, r.bank_name || null, r.account_number || null,
+            normalizeFarmerType(r.farmer_type), normalizeCertList(r.certifications),
           ]
         );
+        await rememberCertifications(conn, normalizeCertList(r.certifications));
         importedRecords++;
       }
     } else if (type === 'buying') {
@@ -1751,9 +1802,11 @@ app.post('/api/sync', async (req, res) => {
 
     for (const t of trainings) {
       await conn.query(
-        `INSERT IGNORE INTO trainings (client_uuid, farmer_code, city, topic, trainer_name, training_date, notes)
-         VALUES (?, ?, ?, ?, ?, ?, ?)`,
-        [t.client_uuid, t.farmer_code, t.city || '', t.topic, t.trainer_name || '', t.training_date || '', t.notes || '']
+        `INSERT INTO trainings (client_uuid, farmer_code, farmer_name, city, topic, trainer_name, training_date, notes)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+         ON DUPLICATE KEY UPDATE
+           farmer_name = IF(VALUES(farmer_name) = '', farmer_name, VALUES(farmer_name))`,
+        [t.client_uuid, t.farmer_code, String(t.farmer_name || '').trim(), t.city || '', t.topic, t.trainer_name || '', t.training_date || '', t.notes || '']
       );
       syncedUuids.push(t.client_uuid);
     }

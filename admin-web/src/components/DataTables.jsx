@@ -394,7 +394,7 @@ export function TrainingTable({ trainings, search = '', city = '' }) {
             {trainingPage.pageRows.map((t) => (
               <tr key={t.id}>
                 <td><span className="code-pill">{t.farmer_code}</span></td>
-                <td>{t.first_name ? `${t.first_name} ${t.surname}` : 'Field Entry'}</td>
+                <td>{`${t.first_name || ''} ${t.surname || ''}`.trim() || t.farmer_name || t.farmer_code}</td>
                 <td>{t.resolved_city || t.city || '-'}</td>
                 <td><strong>{t.topic}</strong></td><td>{t.trainer_name || '-'}</td>
                 <td>{t.training_date || getRecordDateStr(t.created_at) || '-'}</td>
@@ -840,50 +840,33 @@ export function ContractsTable({ contracts, search = '', city = '' }) {
     <div className="card">
       <h3>Signed contracts</h3>
       {error && <p style={{ color: '#8a4e12', fontWeight: 700 }}>{error}</p>}
-      <div className="table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th>Signed</th>
-              <th>Farmer</th>
-              <th>Code</th>
-              <th>National ID</th>
-              <th>Place</th>
-              <th>Recorded by</th>
-              <th>Photo</th>
-              <th>File</th>
-            </tr>
-          </thead>
-          <tbody>
-            {page.pageRows.map((row) => {
-              const name = `${row.first_name || ''} ${row.surname || ''}`.trim() || row.farmer_name || 'Farmer';
-              const when = String(row.signed_at || row.created_at || '').replace('T', ' ').slice(0, 16);
-              return (
-                <tr key={row.client_uuid || row.id}>
-                  <td>{when || '-'}</td>
-                  <td><strong>{name}</strong></td>
-                  <td><span className="code-pill">{row.farmer_code}</span></td>
-                  <td>{row.national_id || '-'}</td>
-                  <td>{[row.ward, row.city].filter(Boolean).join(', ') || '-'}</td>
-                  <td>{row.officer_name || '-'}</td>
-                  <td>
-                    {row.has_photo ? (
-                      <button type="button" className="btn-sm-green" disabled={busy === `photo-${row.client_uuid}`} onClick={() => viewPhoto(row)}>
-                        {busy === `photo-${row.client_uuid}` ? 'Opening…' : 'View photo'}
-                      </button>
-                    ) : '-'}
-                  </td>
-                  <td>
-                    <button type="button" className="btn-sm-green" disabled={busy === row.client_uuid} onClick={() => download(row)}>
-                      {busy === row.client_uuid ? 'Preparing…' : 'Download PDF'}
-                    </button>
-                  </td>
-                </tr>
-              );
-            })}
-            {contracts.length === 0 && <tr><td colSpan="8">No signed contracts have been synced yet.</td></tr>}
-          </tbody>
-        </table>
+      <div className="contract-list">
+        {page.pageRows.map((row) => {
+          const name = `${row.first_name || ''} ${row.surname || ''}`.trim() || row.farmer_name || 'Farmer';
+          const when = String(row.signed_at || row.created_at || '').replace('T', ' ').slice(0, 16);
+          const place = [row.ward, row.city].filter(Boolean).join(', ');
+          return (
+            <article key={row.client_uuid || row.id} className="contract-item">
+              <div>
+                <strong>{name}</strong>
+                <span className="code-pill">{row.farmer_code}</span>
+                <p>{[when, place, row.officer_name].filter(Boolean).join(' · ') || '-'}</p>
+                {row.national_id ? <p>ID {row.national_id}</p> : null}
+              </div>
+              <div className="contract-actions">
+                {row.has_photo ? (
+                  <button type="button" className="btn-sm-green" disabled={busy === `photo-${row.client_uuid}`} onClick={() => viewPhoto(row)}>
+                    {busy === `photo-${row.client_uuid}` ? 'Opening…' : 'View photo'}
+                  </button>
+                ) : null}
+                <button type="button" className="btn-sm-green" disabled={busy === row.client_uuid} onClick={() => download(row)}>
+                  {busy === row.client_uuid ? 'Preparing…' : 'Download PDF'}
+                </button>
+              </div>
+            </article>
+          );
+        })}
+        {contracts.length === 0 && <p>No signed contracts have been synced yet.</p>}
       </div>
       <ListPager state={page} />
       {photoUrl && (

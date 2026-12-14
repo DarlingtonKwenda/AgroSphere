@@ -37,6 +37,25 @@ import { placeSnapshot, saveDirectory } from './offlineLogin';
 const APP_VERSION = '1.0.0';
 const WEB_BUILD = typeof __WEB_BUILD__ === 'string' ? __WEB_BUILD__ : 'dev';
 
+async function rememberTrainingNames() {
+  const farmers = await db.farmers.toArray();
+  const names = new Map();
+  for (const farmer of farmers) {
+    const name = `${farmer.first_name || ''} ${farmer.surname || ''}`.trim();
+    if (farmer.farmer_code && name) names.set(farmer.farmer_code, name);
+  }
+  if (names.size === 0) return 0;
+  const trainings = await db.trainings.toArray();
+  let updated = 0;
+  for (const row of trainings) {
+    const name = names.get(row.farmer_code);
+    if (!name || row.farmer_name) continue;
+    await db.trainings.update(row.id, { farmer_name: name, syncStatus: 'pending' });
+    updated += 1;
+  }
+  return updated;
+}
+
 export default function App() {
   const [session, setSession] = useState(null);
   const [loadingSession, setLoadingSession] = useState(true);
@@ -103,13 +122,19 @@ export default function App() {
 
     const localCityFarmers = await db.farmers.where('city').equals(city).toArray();
     const localPurchases = await db.purchases.where('city').equals(city).toArray();
+    if (networkOnline && !simulatedOffline) {
+      const named = await rememberTrainingNames();
+      if (named > 0) await syncPendingData();
+    }
     let updatedSession = activeSession;
+    let serverFarmers = null;
 
     if (networkOnline && !simulatedOffline) {
       try {
         const res = await fetch(`${API_URL}/api/mobile-config?city=${encodeURIComponent(city)}`);
         if (res.ok) {
           const cfg = await res.json();
+          serverFarmers = cfg.farmers || [];
           updatedSession = {
             agent: activeSession.agent,
             wards: cfg.wards || [],
@@ -145,8 +170,19 @@ export default function App() {
       }
     }
 
+    const remote = serverFarmers === null ? (updatedSession.remoteFarmers || []) : serverFarmers;
+    const remoteCodes = new Set(remote.map((farmer) => String(farmer.farmer_code || '').trim()));
     const mergedFarmers = [...localCityFarmers];
-    for (const remoteF of updatedSession.remoteFarmers || []) {
+    if (serverFarmers !== null) {
+      const missing = localCityFarmers.filter((farmer) => (
+        farmer.syncStatus === 'synced' && !farmer.repush && !remoteCodes.has(String(farmer.farmer_code || '').trim())
+      ));
+      if (missing.length) {
+        await Promise.all(missing.map((farmer) => db.farmers.update(farmer.id, { syncStatus: 'pending', repush: 1 })));
+        await syncPendingData();
+      }
+    }
+    for (const remoteF of remote) {
       if (!mergedFarmers.some((f) => f.farmer_code === remoteF.farmer_code)) {
         mergedFarmers.push(remoteF);
       }

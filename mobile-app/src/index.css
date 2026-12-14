@@ -344,6 +344,36 @@ h1, h2, h3, .page-title {
   margin-top: 8px;
 }
 
+.contract-history-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: #fff;
+  border: 2px solid #14110e;
+  padding: 8px 10px;
+  margin-bottom: 8px;
+}
+
+.contract-history-row strong {
+  display: block;
+  font-size: 15px;
+  line-height: 1.2;
+}
+
+.contract-history-row div div {
+  font-size: 13px;
+  color: #3e4216;
+  line-height: 1.3;
+}
+
+.contract-thumb {
+  width: 52px;
+  height: 52px;
+  object-fit: cover;
+  border: 2px solid #14110e;
+  flex-shrink: 0;
+}
+
 .photo-actions,
 .camera-box {
   display: flex;

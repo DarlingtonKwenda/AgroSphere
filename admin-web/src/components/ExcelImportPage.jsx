@@ -15,6 +15,8 @@ const SCHEMAS = {
       { key: 'surname', label: 'Surname', guesses: ['surname', 'last_name', 'last name'] },
       { key: 'gender', label: 'Sex / Gender', guesses: ['sex', 'gender'] },
       { key: 'date_of_birth', label: 'Date of birth', guesses: ['date of birth', 'date_of_birth', 'dob', 'd.o.b', 'd.o.b.', 'birth date', 'birthdate', 'birthday', 'date born', 'year of birth'] },
+      { key: 'farmer_type', label: 'Farmer type', guesses: ['farmer type', 'farmer_type', 'grower type'] },
+      { key: 'certifications', label: 'Certifications', guesses: ['certifications', 'certification', 'certificates', 'certificate'] },
       { key: 'national_id', label: 'National ID', guesses: ['national id', 'national_id', 'id number'] },
       { key: 'cell_number', label: 'Cell Number', guesses: ['cell number', 'cell', 'phone', 'mobile'] },
       { key: 'produce_name', label: 'Crop / Product on this row', guesses: ['produce_name', 'product', 'crop', 'crop name', 'produce', 'input_name', 'input item', 'variety'] },
@@ -24,8 +26,8 @@ const SCHEMAS = {
       { key: 'remarks', label: 'Remarks / Garden / Group', guesses: ['remarks', 'notes', 'garden'] },
     ],
     sample: [
-      { 'G/N': 'AMW1-0001', Province: 'Masvingo', District: 'Mwenezi', Ward: 1, Name: 'Peter', Surname: 'Washaya', Sex: 'Male', 'Date of Birth': '1984-06-12', 'National ID': '63-989578-N-77', 'Cell Number': '0776501399', Crop: 'Chilli', Quantity: 120, Value: 240, Hectarages: 0.1, Remarks: 'Masogwe Garden IRRB' },
-      { 'G/N': 'AMW1-0002', Province: 'Masvingo', District: 'Mwenezi', Ward: 1, Name: 'Rudo', Surname: 'Moyo', Sex: 'Female', 'Date of Birth': '1992-01-30', 'National ID': '63-111111-A-77', 'Cell Number': '0772000000', Crop: 'Paprika', Quantity: 40, Value: 40, Hectarages: 0.2, Remarks: 'Same sheet, different crop' },
+      { 'G/N': 'AMW1-0001', Province: 'Masvingo', District: 'Mwenezi', Ward: 1, Name: 'Peter', Surname: 'Washaya', Sex: 'Male', 'Date of Birth': '1984-06-12', 'Farmer Type': 'Organic', Certifications: 'EU Organic', 'National ID': '63-989578-N-77', 'Cell Number': '0776501399', Crop: 'Chilli', Quantity: 120, Value: 240, Hectarages: 0.1, Remarks: 'Masogwe Garden IRRB' },
+      { 'G/N': 'AMW1-0002', Province: 'Masvingo', District: 'Mwenezi', Ward: 1, Name: 'Rudo', Surname: 'Moyo', Sex: 'Female', 'Date of Birth': '1992-01-30', 'Farmer Type': 'Both', Certifications: 'FairTrade, FairWild', 'National ID': '63-111111-A-77', 'Cell Number': '0772000000', Crop: 'Paprika', Quantity: 40, Value: 40, Hectarages: 0.2, Remarks: 'Same sheet, different crop' },
     ],
   },
   farmers: {
@@ -36,6 +38,8 @@ const SCHEMAS = {
       { key: 'surname', label: 'Surname', guesses: ['surname', 'last_name'] },
       { key: 'gender', label: 'Sex / Gender', guesses: ['sex', 'gender'] },
       { key: 'date_of_birth', label: 'Date of birth', guesses: ['date of birth', 'date_of_birth', 'dob', 'd.o.b', 'd.o.b.', 'birth date', 'birthdate', 'birthday', 'date born', 'year of birth'] },
+      { key: 'farmer_type', label: 'Farmer type', guesses: ['farmer type', 'farmer_type', 'grower type'] },
+      { key: 'certifications', label: 'Certifications', guesses: ['certifications', 'certification', 'certificates', 'certificate'] },
       { key: 'national_id', label: 'National ID', guesses: ['national id', 'national_id'] },
       { key: 'cell_number', label: 'Cell Number', guesses: ['cell number', 'phone'] },
       { key: 'province', label: 'Province', guesses: ['province'] },
@@ -45,7 +49,7 @@ const SCHEMAS = {
       { key: 'remarks', label: 'Remarks', guesses: ['remarks'] },
     ],
     sample: [
-      { 'G/N': 'AMW1-0001', Province: 'Masvingo', District: 'Mwenezi', Ward: 1, Name: 'Peter', Surname: 'Washaya', Sex: 'Male', 'Date of Birth': '1984-06-12', 'National ID': '63-989578-N-77', 'Cell Number': '0776501399', Hectarages: 0.1, Remarks: 'Individual' },
+      { 'G/N': 'AMW1-0001', Province: 'Masvingo', District: 'Mwenezi', Ward: 1, Name: 'Peter', Surname: 'Washaya', Sex: 'Male', 'Date of Birth': '1984-06-12', 'Farmer Type': 'Organic', Certifications: 'EU Organic', 'National ID': '63-989578-N-77', 'Cell Number': '0776501399', Hectarages: 0.1, Remarks: 'Individual' },
     ],
   },
   buying: {
