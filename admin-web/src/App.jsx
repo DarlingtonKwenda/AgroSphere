@@ -53,6 +53,14 @@ function workingCityOf(user) {
   return user.role === 'super_admin' ? 'ALL' : (user.homeCity || '');
 }
 
+function ModuleUpload({ onClick }) {
+  return (
+    <div style={{ margin: '0 0 12px' }}>
+      <button type="button" className="btn-sm-green" onClick={onClick}>Upload Excel</button>
+    </div>
+  );
+}
+
 const ROLE_LABEL = {
   super_admin: 'ICT super admin',
   org_admin: 'Organisational admin',
@@ -64,6 +72,7 @@ export default function App() {
   const [authReady, setAuthReady] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [tab, setTab] = useState('overview');
+  const [importFocus, setImportFocus] = useState('farmers');
   const [cornerOpen, setCornerOpen] = useState(false);
   const [setupSection, setSetupSection] = useState('menu');
 
@@ -207,6 +216,11 @@ export default function App() {
     applyUser(json.user);
   };
 
+  const openUpload = (type) => {
+    setImportFocus(type);
+    setTab('import');
+  };
+
   const signOut = async () => {
     await api('/api/admin/logout', { method: 'POST' }).catch(() => {});
     setAuth(null);
@@ -232,10 +246,7 @@ export default function App() {
   const byDate = (rows, pickDate) => filterByDateRange(rows, pickDate, rangeMode, fromDate, toDate);
   const scoped = {
     ...data,
-    farmers: byDate(
-      selectedProduct === 'ALL' ? (data.farmers || []) : (data.farmers || []).filter((row) => cropFarmers.has(row.farmer_code)),
-      (row) => row.created_at,
-    ),
+    farmers: byDate(data.farmers || [], (row) => row.created_at),
     purchases: byDate(scopedPurchases, (row) => row.purchased_at || row.created_at),
     bags: byDate((data.bags || []).filter(sameProduct), (row) => row.created_at),
     inputSupplies: byDate(linkedToCrop(data.inputSupplies || []), (row) => row.supplied_at || row.created_at),
@@ -354,7 +365,7 @@ export default function App() {
                   <button type="button" className="corner-item" onClick={() => { setTab('excel'); setCornerOpen(false); }}>
                     <FileSpreadsheet size={16} /> Download Excel
                   </button>
-                  <button type="button" className="corner-item" onClick={() => { setTab('import'); setCornerOpen(false); }}>
+                  <button type="button" className="corner-item" onClick={() => { setImportFocus('farmers'); setTab('import'); setCornerOpen(false); }}>
                     <Upload size={16} /> Import Excel
                   </button>
                   <a className="corner-item" href={`${API_URL}/download/latest.apk`} onClick={() => setCornerOpen(false)}>
@@ -502,33 +513,75 @@ export default function App() {
           <ExcelImportPage
             products={config.products || []}
             inputCatalog={config.inputCatalog || []}
+            initialType={importFocus}
             onImported={() => fetchDashboard(selectedCity)}
           />
         )}
-        {tab === 'farmers' && <FarmersTable farmers={farmersFiltered} farmerTotals={farmerTotals} search={search} city={selectedCity} />}
-        {tab === 'inputs' && <InputSupplyTable inputSupplies={inputsFiltered} search={search} city={selectedCity} />}
+        {tab === 'farmers' && (
+          <>
+            <ModuleUpload onClick={() => openUpload('farmers')} />
+            <FarmersTable farmers={farmersFiltered} farmerTotals={farmerTotals} search={search} city={selectedCity} />
+          </>
+        )}
+        {tab === 'inputs' && (
+          <>
+            <ModuleUpload onClick={() => openUpload('inputs')} />
+            <InputSupplyTable inputSupplies={inputsFiltered} search={search} city={selectedCity} />
+          </>
+        )}
         {tab === 'buying' && (
-          <BuyingTable
-            purchases={purchasesFiltered}
-            bags={bagsFiltered}
-            search={search}
-            city={selectedCity}
-            onRefresh={() => fetchDashboard(selectedCity)}
-          />
+          <>
+            <ModuleUpload onClick={() => openUpload('buying')} />
+            <BuyingTable
+              purchases={purchasesFiltered}
+              bags={bagsFiltered}
+              search={search}
+              city={selectedCity}
+              onRefresh={() => fetchDashboard(selectedCity)}
+            />
+          </>
         )}
-        {tab === 'mapping' && <MappingTable mappings={mappingsFiltered} search={search} city={selectedCity} />}
-        {tab === 'training' && <TrainingTable trainings={trainingsFiltered} search={search} city={selectedCity} />}
-        {tab === 'activities' && <FieldActivitiesTable activities={activitiesFiltered} search={search} city={selectedCity} />}
-        {tab === 'contracts' && <ContractsTable contracts={contractsFiltered} search={search} city={selectedCity} />}
+        {tab === 'mapping' && (
+          <>
+            <ModuleUpload onClick={() => openUpload('mappings')} />
+            <MappingTable mappings={mappingsFiltered} search={search} city={selectedCity} />
+          </>
+        )}
+        {tab === 'training' && (
+          <>
+            <ModuleUpload onClick={() => openUpload('trainings')} />
+            <TrainingTable trainings={trainingsFiltered} search={search} city={selectedCity} />
+          </>
+        )}
+        {tab === 'activities' && (
+          <>
+            <ModuleUpload onClick={() => openUpload('activities')} />
+            <FieldActivitiesTable activities={activitiesFiltered} search={search} city={selectedCity} />
+          </>
+        )}
+        {tab === 'contracts' && (
+          <>
+            <ModuleUpload onClick={() => openUpload('contracts')} />
+            <ContractsTable contracts={contractsFiltered} search={search} city={selectedCity} />
+          </>
+        )}
         {tab === 'surveys' && (
-          <SurveysTable
-            surveys={surveysFiltered}
-            templates={config.surveyTemplates || []}
-            search={search}
-            city={selectedCity}
-          />
+          <>
+            <ModuleUpload onClick={() => openUpload('surveys')} />
+            <SurveysTable
+              surveys={surveysFiltered}
+              templates={config.surveyTemplates || []}
+              search={search}
+              city={selectedCity}
+            />
+          </>
         )}
-        {tab === 'processing' && <ProcessingTable steps={processingFiltered} search={search} city={selectedCity} />}
+        {tab === 'processing' && (
+          <>
+            <ModuleUpload onClick={() => openUpload('processing')} />
+            <ProcessingTable steps={processingFiltered} search={search} city={selectedCity} />
+          </>
+        )}
       </main>
     </div>
   );

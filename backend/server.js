@@ -145,8 +145,27 @@ function recordedBy(row) {
 function listedName(raw, names) {
   const key = String(raw || '').trim().toLowerCase().replace(/\s+/g, ' ');
   if (!key) return '';
-  const hit = names.find((name) => String(name).trim().toLowerCase().replace(/\s+/g, ' ') === key);
-  return hit || null;
+  const flat = (value) => String(value || '').toLowerCase().replace(/[^a-z0-9]/g, '').replace(/chillies|chilies|chillis/g, 'chilli');
+  const exact = names.find((name) => String(name).trim().toLowerCase().replace(/\s+/g, ' ') === key);
+  if (exact) return exact;
+  const folded = flat(key);
+  if (folded.length < 4) return null;
+  const loose = names.filter((name) => {
+    const other = flat(name);
+    return other.length >= 4 && (other.includes(folded) || folded.includes(other));
+  });
+  return loose.length === 1 ? loose[0] : null;
+}
+
+function normalizeProcessStep(value) {
+  const text = String(value || '').trim().toLowerCase();
+  if (text.startsWith('load')) return 'loading';
+  if (text.startsWith('off')) return 'offloading';
+  if (text.startsWith('crack')) return 'cracking';
+  if (text.startsWith('oil')) return 'oil';
+  if (text.startsWith('clean')) return 'cleaning';
+  if (text.startsWith('export')) return 'export';
+  return '';
 }
 
 const DISTRICT_CODES = {
@@ -1266,8 +1285,14 @@ app.delete('/api/admin/locations/:id', async (req, res) => {
   res.json({ success: true });
 });
 
-app.post('/api/admin/trainings', upload.single('file'), async (req, res) => {
-  const { title, material_content } = req.body;
+app.post('/api/admin/trainings', (req, res) => {
+  upload.single('file')(req, res, async (uploadErr) => {
+  if (uploadErr) {
+    return res.status(400).json({ error: 'That training file could not be saved. Use a smaller PDF, image, or video.' });
+  }
+  const title = String(req.body.title || '').trim();
+  const material_content = req.body.material_content || '';
+  if (!title) return res.status(400).json({ error: 'Enter a training topic.' });
   const fileName = req.file ? req.file.originalname : null;
   const fileUrl = req.file ? `/uploads/${req.file.filename}` : null;
   const fileType = req.file ? req.file.mimetype : null;
@@ -1281,12 +1306,13 @@ app.post('/api/admin/trainings', upload.single('file'), async (req, res) => {
          material_file_name = COALESCE(VALUES(material_file_name), material_file_name),
          material_file_url = COALESCE(VALUES(material_file_url), material_file_url),
          material_file_type = COALESCE(VALUES(material_file_type), material_file_type)`,
-      [title.trim(), material_content || '', fileName, fileUrl, fileType]
+      [title, material_content || '', fileName, fileUrl, fileType]
     );
     res.json({ success: true });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
+  });
 });
 
 app.delete('/api/admin/trainings/:id', async (req, res) => {
@@ -1440,7 +1466,7 @@ app.put('/api/admin/bags/flag', async (req, res) => {
 
 // ================= BULK EXCEL IMPORT ENDPOINT =================
 app.post('/api/admin/import', async (req, res) => {
-  const { type, rows = [], defaultCrop = '', quantityTarget = 'buying' } = req.body;
+  const { type, rows = [], defaultCrop = '', quantityTarget = 'buying', fallbackTitle = '' } = req.body;
   if (!type || !Array.isArray(rows) || rows.length === 0) {
     return res.status(400).json({ error: 'Import type and non-empty rows are required.' });
   }
@@ -1448,10 +1474,69 @@ app.post('/api/admin/import', async (req, res) => {
   const conn = await pool.getConnection();
   let importedFarmers = 0;
   let importedRecords = 0;
+  let skippedRows = 0;
   const skippedNames = new Set();
 
   try {
     await conn.beginTransaction();
+
+    const resolveFarmer = async (row) => {
+      const code = String(row.farmer_code || '').trim();
+      const explicit = String(row.farmer_name || '').trim();
+      const built = `${row.first_name || ''} ${row.surname || ''}`.trim();
+      const typedName = explicit || built;
+      const city = String(row.city || '').trim();
+      const nationalId = String(row.national_id || '').trim();
+      const asFarmer = (match, name) => ({
+        code: match.farmer_code,
+        name: name || `${match.first_name || ''} ${match.surname || ''}`.trim(),
+        city: match.city || city,
+      });
+      if (code) {
+        const [found] = await conn.query(
+          'SELECT farmer_code, first_name, surname, city FROM farmers WHERE farmer_code = ? LIMIT 1',
+          [code]
+        );
+        const match = found[0];
+        return {
+          code,
+          name: typedName || (match ? `${match.first_name || ''} ${match.surname || ''}`.trim() : ''),
+          city: city || match?.city || '',
+        };
+      }
+      if (nationalId && nationalId.toUpperCase() !== 'N/A') {
+        const [found] = await conn.query(
+          `SELECT farmer_code, first_name, surname, city FROM farmers
+           WHERE REPLACE(UPPER(national_id), ' ', '') = REPLACE(UPPER(?), ' ', '')
+           LIMIT 2`,
+          [nationalId]
+        );
+        if (found.length === 1) return asFarmer(found[0], typedName);
+      }
+      if (!typedName) return null;
+      const onlyOne = (found) => (found.length === 1 ? asFarmer(found[0]) : null);
+      if (city) {
+        const [inCity] = await conn.query(
+          `SELECT farmer_code, first_name, surname, city FROM farmers
+           WHERE LOWER(TRIM(CONCAT(first_name, ' ', surname))) = LOWER(?)
+             AND LOWER(TRIM(city)) = LOWER(?)
+           LIMIT 2`,
+          [typedName, city]
+        );
+        const hit = onlyOne(inCity);
+        if (hit) return hit;
+      }
+      const [found] = await conn.query(
+        `SELECT farmer_code, first_name, surname, city FROM farmers
+         WHERE LOWER(TRIM(CONCAT(first_name, ' ', surname))) = LOWER(?)
+         LIMIT 2`,
+        [typedName]
+      );
+      const hit = onlyOne(found);
+      if (hit) return hit;
+      skippedNames.add(typedName);
+      return null;
+    };
     const seqMap = {};
 
     const nextGrowerCode = async (district, ward) => {
@@ -1520,7 +1605,8 @@ app.post('/api/admin/import', async (req, res) => {
           (client_uuid, farmer_code, first_name, surname, gender, marital_status, date_of_birth, national_id, cell_number, hectares, remarks, ward, city, province, has_bank_details, bank_name, account_number, farmer_type, certifications)
           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
           ON DUPLICATE KEY UPDATE
-            first_name = VALUES(first_name), surname = VALUES(surname),
+            first_name = IF(VALUES(first_name) IN ('', 'Group', 'Group Plot'), first_name, VALUES(first_name)),
+            surname = IF(VALUES(surname) IN ('', 'IRRB'), surname, VALUES(surname)),
             date_of_birth = COALESCE(NULLIF(VALUES(date_of_birth), ''), date_of_birth),
             cell_number = COALESCE(NULLIF(VALUES(cell_number), ''), cell_number),
             hectares = IF(VALUES(hectares) > 0, VALUES(hectares), hectares),
@@ -1593,11 +1679,13 @@ app.post('/api/admin/import', async (req, res) => {
           (client_uuid, farmer_code, first_name, surname, gender, marital_status, date_of_birth, national_id, cell_number, hectares, remarks, ward, city, province, has_bank_details, bank_name, account_number, farmer_type, certifications)
           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
           ON DUPLICATE KEY UPDATE
-            first_name = VALUES(first_name), surname = VALUES(surname),
+            first_name = IF(VALUES(first_name) IN ('', 'Group'), first_name, VALUES(first_name)),
+            surname = IF(VALUES(surname) = '', surname, VALUES(surname)),
             date_of_birth = COALESCE(NULLIF(VALUES(date_of_birth), ''), date_of_birth),
             farmer_type = COALESCE(NULLIF(VALUES(farmer_type), ''), farmer_type),
             certifications = IF(VALUES(certifications) IN ('', '[]'), certifications, VALUES(certifications)),
-            ward = VALUES(ward), city = VALUES(city)`,
+            ward = IF(VALUES(ward) = '', ward, VALUES(ward)),
+            city = IF(VALUES(city) = '', city, VALUES(city))`,
           [
             crypto.randomUUID(), code, String(r.first_name || 'Group').trim(), String(r.surname || '').trim(),
             String(r.gender || '').toLowerCase() === 'female' ? 'Female' : 'Male',
@@ -1616,11 +1704,15 @@ app.post('/api/admin/import', async (req, res) => {
       for (const r of rows) {
         const w = cleanNumber(r.weight_kg);
         const tot = cleanNumber(r.total_payment);
-        if (!r.farmer_code || (w <= 0 && tot <= 0)) continue;
+        const farmer = await resolveFarmer(r);
+        if (!farmer || (w <= 0 && tot <= 0)) {
+          skippedRows += 1;
+          continue;
+        }
         const typedName = String(r.produce_name || '').trim();
-        const produce = listedName(typedName, productNames);
+        const produce = listedName(typedName, productNames) || typedName;
         if (!produce) {
-          skippedNames.add(typedName || '(blank)');
+          skippedRows += 1;
           continue;
         }
         const p = cleanNumber(r.price_per_kg) || (w > 0 && tot > 0 ? Number((tot / w).toFixed(4)) : 0);
@@ -1628,28 +1720,148 @@ app.post('/api/admin/import', async (req, res) => {
         await conn.query(
           `INSERT INTO purchases (client_uuid, farmer_code, city, produce_name, weight_kg, price_per_kg, total_payment, purchased_at)
            VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-          [crypto.randomUUID(), String(r.farmer_code).trim(), String(r.city || '').trim(), produce, w, p, finalTot, r.purchased_at ? String(r.purchased_at) : new Date().toISOString().slice(0, 10)]
+          [crypto.randomUUID(), farmer.code, String(r.city || farmer.city || '').trim(), produce, w, p, finalTot, r.purchased_at ? String(r.purchased_at) : new Date().toISOString().slice(0, 10)]
         );
         importedRecords++;
       }
     } else if (type === 'trainings') {
       for (const r of rows) {
-        if (!r.farmer_code || !r.topic) continue;
+        const topic = String(r.topic || fallbackTitle || '').trim();
+        const farmer = await resolveFarmer(r);
+        if (!farmer || !topic) {
+          skippedRows += 1;
+          continue;
+        }
         await conn.query(
-          `INSERT INTO trainings (client_uuid, farmer_code, city, topic, trainer_name, training_date, notes)
-           VALUES (?, ?, ?, ?, ?, ?, ?)`,
-          [crypto.randomUUID(), String(r.farmer_code).trim(), String(r.city || '').trim(), String(r.topic).trim(), String(r.trainer_name || '').trim(), String(r.training_date || new Date().toISOString().slice(0, 10)).trim(), String(r.notes || '').trim()]
+          `INSERT INTO trainings (client_uuid, farmer_code, farmer_name, city, topic, trainer_name, training_date, notes)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+          [
+            crypto.randomUUID(), farmer.code, farmer.name,
+            String(r.city || farmer.city || '').trim(), topic,
+            String(r.trainer_name || '').trim(),
+            String(r.training_date || new Date().toISOString().slice(0, 10)).trim(),
+            String(r.notes || '').trim(),
+          ]
+        );
+        importedRecords++;
+      }
+    } else if (type === 'activities') {
+      for (const r of rows) {
+        const activity = String(r.activity_name || '').trim();
+        const farmer = await resolveFarmer(r);
+        if (!farmer || !activity) {
+          skippedRows += 1;
+          continue;
+        }
+        await conn.query(
+          `INSERT INTO field_activities (client_uuid, farmer_code, city, activity_name, crop_name, activity_date, notes, officer_name)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+          [
+            crypto.randomUUID(), farmer.code, String(r.city || farmer.city || '').trim(),
+            activity, String(r.crop_name || '').trim(),
+            String(r.activity_date || new Date().toISOString().slice(0, 10)).trim(),
+            String(r.notes || '').trim(), String(r.officer_name || '').trim(),
+          ]
+        );
+        importedRecords++;
+      }
+    } else if (type === 'mappings') {
+      for (const r of rows) {
+        const hectares = cleanNumber(r.hectares);
+        const farmer = await resolveFarmer(r);
+        if (!farmer || hectares <= 0) {
+          skippedRows += 1;
+          continue;
+        }
+        await conn.query(
+          `INSERT INTO farm_mappings (client_uuid, farmer_code, city, coordinates, point_count, area_hectares)
+           VALUES (?, ?, ?, '[]', 0, ?)`,
+          [crypto.randomUUID(), farmer.code, String(r.city || farmer.city || '').trim(), hectares]
+        );
+        await conn.query('UPDATE farmers SET hectares = ? WHERE farmer_code = ?', [hectares, farmer.code]);
+        importedRecords++;
+      }
+    } else if (type === 'contracts') {
+      for (const r of rows) {
+        const farmer = await resolveFarmer(r);
+        if (!farmer) {
+          skippedRows += 1;
+          continue;
+        }
+        await conn.query(
+          `INSERT INTO farmer_contracts
+           (client_uuid, farmer_code, farmer_name, national_id, cell_number, province, city, ward, officer_name, signed_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [
+            crypto.randomUUID(), farmer.code, farmer.name,
+            String(r.national_id || '').trim(), String(r.cell_number || '').trim(),
+            String(r.province || '').trim(), String(r.city || farmer.city || '').trim(),
+            String(r.ward || '').trim(), String(r.officer_name || '').trim(),
+            String(r.signed_at || new Date().toISOString().slice(0, 10)).trim(),
+          ]
+        );
+        importedRecords++;
+      }
+    } else if (type === 'surveys') {
+      for (const r of rows) {
+        const title = String(r.survey_title || fallbackTitle || 'Survey').trim();
+        const farmer = await resolveFarmer(r);
+        if (!farmer || !title) {
+          skippedRows += 1;
+          continue;
+        }
+        const answers = {};
+        String(r.answers || '').split(/\n|\|/).map((part) => part.trim()).filter(Boolean).forEach((part) => {
+          const splitAt = part.indexOf(':');
+          if (splitAt > 0) answers[part.slice(0, splitAt).trim()] = part.slice(splitAt + 1).trim();
+          else answers.Answer = part;
+        });
+        await conn.query(
+          `INSERT INTO surveys (client_uuid, farmer_code, city, survey_title, growth_stage, pest_pressure, answers, general_notes)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+          [
+            crypto.randomUUID(), farmer.code, String(r.city || farmer.city || '').trim(),
+            title, String(r.growth_stage || '').trim(), String(r.pest_pressure || '').trim(),
+            JSON.stringify(answers), String(r.notes || '').trim(),
+          ]
+        );
+        importedRecords++;
+      }
+    } else if (type === 'processing') {
+      for (const r of rows) {
+        const step = normalizeProcessStep(r.step);
+        if (!step) {
+          skippedRows += 1;
+          if (r.step) skippedNames.add(String(r.step).trim());
+          continue;
+        }
+        await conn.query(
+          `INSERT INTO processing_steps
+           (client_uuid, step, city, crop, ref_code, qty_in, unit_in, qty_out, unit_out, vehicle_plate, place_from, place_to, worked_on, notes, recorded_by)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [
+            crypto.randomUUID(), step, String(r.city || '').trim(), String(r.crop || '').trim(),
+            String(r.ref_code || '').trim(), cleanNumber(r.qty_in), String(r.unit_in || 'kg').trim() || 'kg',
+            cleanNumber(r.qty_out), String(r.unit_out || 'kg').trim() || 'kg',
+            String(r.vehicle_plate || '').trim(), String(r.place_from || '').trim(), String(r.place_to || '').trim(),
+            String(r.worked_on || new Date().toISOString().slice(0, 10)).trim(),
+            String(r.notes || '').trim(), String(r.recorded_by || '').trim(),
+          ]
         );
         importedRecords++;
       }
     } else if (type === 'inputs') {
       for (const r of rows) {
         const qty = cleanNumber(r.quantity);
-        if (!r.farmer_code || qty <= 0) continue;
+        const farmer = await resolveFarmer(r);
+        if (!farmer || qty <= 0) {
+          skippedRows += 1;
+          continue;
+        }
         const typedName = String(r.input_name || '').trim();
-        const inputName = listedName(typedName, inputNames);
+        const inputName = listedName(typedName, inputNames) || typedName;
         if (!inputName) {
-          skippedNames.add(typedName || '(blank)');
+          skippedRows += 1;
           continue;
         }
         const val = cleanNumber(r.total_value);
@@ -1658,7 +1870,7 @@ app.post('/api/admin/import', async (req, res) => {
         await conn.query(
           `INSERT INTO input_supplies (client_uuid, farmer_code, city, input_name, quantity, unit, unit_cost, total_value, supply_type, supplied_at, notes)
            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-          [crypto.randomUUID(), String(r.farmer_code).trim(), String(r.city || '').trim(), inputName, qty, String(r.unit || 'kg').trim(), cost, finalVal, String(r.supply_type || 'Grant').trim(), String(r.supplied_at || new Date().toISOString().slice(0, 10)).trim(), String(r.notes || '').trim()]
+          [crypto.randomUUID(), farmer.code, String(r.city || farmer.city || '').trim(), inputName, qty, String(r.unit || 'kg').trim(), cost, finalVal, String(r.supply_type || 'Grant').trim(), String(r.supplied_at || new Date().toISOString().slice(0, 10)).trim(), String(r.notes || '').trim()]
         );
         importedRecords++;
       }
@@ -1667,11 +1879,12 @@ app.post('/api/admin/import', async (req, res) => {
     await conn.commit();
     const skipped = [...skippedNames];
     const skipNote = skipped.length ? ` Skipped names that are not on the list: ${skipped.join(', ')}.` : '';
+    const rowNote = skippedRows ? ` ${skippedRows} rows were left out because a required column was empty or the farmer could not be matched.` : '';
     res.json({
       success: true,
-      importedCount: importedRecords,
+      importedCount: type === 'consolidated' ? importedFarmers : importedRecords,
       skippedNames: skipped,
-      details: `${importedRecords} rows saved.${skipNote}`,
+      details: `${type === 'consolidated' ? importedFarmers : importedRecords} rows saved.${skipNote}${rowNote}`,
     });
   } catch (err) {
     await conn.rollback();

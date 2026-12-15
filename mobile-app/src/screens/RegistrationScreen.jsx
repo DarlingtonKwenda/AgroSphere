@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Pencil, ArrowLeft } from 'lucide-react';
 import { db } from '../db';
 import { makeUuid, districtLetters } from '../utils';
@@ -65,6 +65,27 @@ export default function RegistrationScreen({ agent, wards, farmers = [], certifi
   const [accountNumber, setAccountNumber] = useState('');
   const [saving, setSaving] = useState(false);
   const [savedFarmer, setSavedFarmer] = useState(null);
+  const [storedFarmers, setStoredFarmers] = useState([]);
+
+  useEffect(() => {
+    if (openHistory) {
+      setViewMode('history');
+      setSavedFarmer(null);
+    }
+  }, [openHistory]);
+
+  useEffect(() => {
+    if (viewMode !== 'history') return undefined;
+    let cancel = false;
+    db.farmers.where('city').equals(agent.city).toArray().then((rows) => {
+      if (!cancel) setStoredFarmers(rows);
+    }).catch(() => {
+      if (!cancel) setStoredFarmers([]);
+    });
+    return () => {
+      cancel = true;
+    };
+  }, [viewMode, agent.city, farmers]);
 
   const handleSave = async (e) => {
     e.preventDefault();
@@ -123,6 +144,7 @@ export default function RegistrationScreen({ agent, wards, farmers = [], certifi
         has_bank_details: hasBank,
         bank_name: hasBank ? bankName : '',
         account_number: hasBank ? accountNumber : '',
+        saved_at: new Date().toISOString(),
         syncStatus: 'pending',
       });
 
@@ -261,8 +283,20 @@ export default function RegistrationScreen({ agent, wards, farmers = [], certifi
   }
 
   if (viewMode === 'history') {
+    const byCode = new Map();
+    [...farmers, ...storedFarmers].forEach((farmer) => {
+      const code = String(farmer.farmer_code || '').trim();
+      if (!code) return;
+      const current = byCode.get(code);
+      const stamp = new Date(farmer.created_at || farmer.saved_at || 0).getTime() || Number(farmer.id) || 0;
+      const currentStamp = current ? (new Date(current.created_at || current.saved_at || 0).getTime() || Number(current.id) || 0) : -1;
+      if (!current || stamp >= currentStamp) byCode.set(code, farmer);
+    });
     const q = search.trim().toLowerCase();
-    const list = farmers.filter((f) => {
+    const list = [...byCode.values()].sort((a, b) => {
+      const stamp = (farmer) => new Date(farmer.created_at || farmer.saved_at || 0).getTime() || Number(farmer.id) || 0;
+      return stamp(b) - stamp(a);
+    }).filter((f) => {
       if (!q) return true;
       return (
         (f.farmer_code || '').toLowerCase().includes(q) ||
@@ -276,7 +310,7 @@ export default function RegistrationScreen({ agent, wards, farmers = [], certifi
     return (
       <div>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
-          <h2 className="page-title" style={{ marginBottom: 0 }}>Farmers ({farmers.length})</h2>
+          <h2 className="page-title" style={{ marginBottom: 0 }}>Farmers ({byCode.size})</h2>
           <button
             type="button"
             onClick={() => setViewMode('form')}
@@ -330,8 +364,8 @@ export default function RegistrationScreen({ agent, wards, farmers = [], certifi
           <h3>✅ Registration Saved!</h3>
           <p style={{ color: '#374151', fontSize: 15 }}><strong>{savedFarmer.fullName}</strong> ({agent.city})</p>
           <div className="success-code">{savedFarmer.farmerCode}</div>
-          <button type="button" className="btn-primary" onClick={() => setSavedFarmer(null)}>Register Another Farmer</button>
-          <button type="button" className="btn-blue" style={{ marginTop: 10 }} onClick={onGoHome}>Back to Home Menu</button>
+          <button type="button" className="btn-primary" onClick={() => { setSavedFarmer(null); setViewMode('history'); }}>Farmer list</button>
+          <button type="button" className="btn-blue" style={{ marginTop: 10 }} onClick={() => setSavedFarmer(null)}>Register Another Farmer</button>
         </div>
       </div>
     );

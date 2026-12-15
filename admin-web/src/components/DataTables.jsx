@@ -24,7 +24,7 @@ export function FarmersTable({ farmers, farmerTotals, search = '', city = '' }) 
     if (genderFilter !== 'ALL' && (f.gender || 'Male') !== genderFilter) return false;
     if (wardFilter !== 'ALL' && f.ward !== wardFilter) return false;
     return true;
-  });
+  }).sort((a, b) => new Date(b.created_at || 0) - new Date(a.created_at || 0));
   const farmerPage = usePagedRows(filtered, `${city}|${search}|${genderFilter}|${wardFilter}`);
 
   return (

@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import * as XLSX from 'xlsx';
-import { Upload, FileSpreadsheet } from 'lucide-react';
+import { Upload } from 'lucide-react';
 import { api } from '../api';
+import { parseSurveySheet } from '../utils/surveyExcel';
 
 const SCHEMAS = {
   consolidated: {
@@ -56,8 +57,12 @@ const SCHEMAS = {
     label: 'Buying / Purchases Only',
     fields: [
       { key: 'farmer_code', label: 'Grower / Farmer Code *', guesses: ['g/n', 'farmer_code', 'farmer code', 'code'] },
+      { key: 'farmer_name', label: 'Farmer name', guesses: ['farmer name', 'full name', 'grower name', 'attendee', 'participant'] },
+      { key: 'first_name', label: 'First name', guesses: ['first name', 'firstname', 'name', 'given name'] },
+      { key: 'surname', label: 'Surname', guesses: ['surname', 'last name', 'family name'] },
+      { key: 'national_id', label: 'National ID', guesses: ['national id', 'national_id', 'id number'] },
       { key: 'city', label: 'District / City', guesses: ['district', 'city'] },
-      { key: 'produce_name', label: 'Crop / Product', guesses: ['produce_name', 'product', 'crop'] },
+      { key: 'produce_name', label: 'Crop / Product', guesses: ['produce_name', 'product', 'crop', 'crop name', 'produce'] },
       { key: 'weight_kg', label: 'Quantity / Weight (kg) *', guesses: ['quantity', 'weight_kg', 'weight', 'kg'] },
       { key: 'price_per_kg', label: 'Price per kg ($)', guesses: ['price_per_kg', 'price', 'rate'] },
       { key: 'total_payment', label: 'Value / Total Paid ($)', guesses: ['value', 'total_payment', 'total', 'amount'] },
@@ -69,23 +74,122 @@ const SCHEMAS = {
     ],
   },
   trainings: {
-    label: 'Trainings Only',
+    label: 'Training',
     fields: [
-      { key: 'farmer_code', label: 'Grower / Farmer Code *', guesses: ['g/n', 'farmer_code', 'farmer code', 'code'] },
+      { key: 'farmer_code', label: 'Farmer code', guesses: ['g/n', 'farmer_code', 'farmer code', 'grower code', 'code'] },
+      { key: 'farmer_name', label: 'Farmer name', guesses: ['farmer name', 'full name', 'grower name', 'attendee', 'participant'] },
+      { key: 'first_name', label: 'First name', guesses: ['first name', 'firstname', 'name', 'given name'] },
+      { key: 'surname', label: 'Surname', guesses: ['surname', 'last name', 'family name'] },
+      { key: 'national_id', label: 'National ID', guesses: ['national id', 'national_id', 'id number'] },
       { key: 'city', label: 'District / City', guesses: ['district', 'city'] },
-      { key: 'topic', label: 'Training Topic *', guesses: ['topic', 'training', 'course'] },
-      { key: 'trainer_name', label: 'Trainer Name', guesses: ['trainer_name', 'trainer', 'officer'] },
-      { key: 'training_date', label: 'Training Date', guesses: ['training_date', 'date'] },
+      { key: 'topic', label: 'Training topic *', guesses: ['topic', 'training topic', 'training name', 'training', 'programme', 'program', 'session', 'lesson', 'course', 'subject', 'module', 'title'] },
+      { key: 'trainer_name', label: 'Trainer name', guesses: ['trainer_name', 'trainer', 'officer', 'facilitator'] },
+      { key: 'training_date', label: 'Training date', guesses: ['training date', 'training_date', 'session date', 'date trained', 'date'] },
       { key: 'notes', label: 'Notes', guesses: ['notes', 'remarks'] },
     ],
     sample: [
-      { 'G/N': 'AMW1-0001', District: 'Mwenezi', Topic: 'Nursery Management', Trainer: 'Officer', Date: '2026-10-20', Notes: 'Attended' },
+      { 'Farmer code': 'KA1235', 'Farmer name': 'Dorothy Thandwa', District: 'Kadoma', Topic: 'Growing Rosella', Trainer: 'Kadoma Phone', 'Training date': '2026-12-15', Notes: 'Attended' },
+    ],
+  },
+  activities: {
+    label: 'Field work',
+    fields: [
+      { key: 'farmer_code', label: 'Farmer code', guesses: ['g/n', 'farmer_code', 'farmer code', 'code'] },
+      { key: 'farmer_name', label: 'Farmer name', guesses: ['farmer name', 'full name', 'grower name', 'attendee', 'participant'] },
+      { key: 'first_name', label: 'First name', guesses: ['first name', 'firstname', 'name', 'given name'] },
+      { key: 'surname', label: 'Surname', guesses: ['surname', 'last name', 'family name'] },
+      { key: 'national_id', label: 'National ID', guesses: ['national id', 'national_id', 'id number'] },
+      { key: 'city', label: 'District / City', guesses: ['district', 'city'] },
+      { key: 'activity_name', label: 'Field work *', guesses: ['activity', 'activity name', 'field work', 'work', 'task'] },
+      { key: 'crop_name', label: 'Crop', guesses: ['crop', 'crop name', 'produce'] },
+      { key: 'activity_date', label: 'Date', guesses: ['activity date', 'work date', 'date'] },
+      { key: 'officer_name', label: 'Officer', guesses: ['officer', 'recorded by', 'trainer'] },
+      { key: 'notes', label: 'Notes', guesses: ['notes', 'remarks'] },
+    ],
+    sample: [
+      { 'Farmer code': 'KA1235', 'Farmer name': 'Dorothy Thandwa', District: 'Kadoma', 'Field work': 'Weeding', Crop: 'Rosella', Date: '2026-12-15', Officer: 'Kadoma Phone', Notes: 'North plot' },
+    ],
+  },
+  mappings: {
+    label: 'Farm maps',
+    fields: [
+      { key: 'farmer_code', label: 'Farmer code', guesses: ['g/n', 'farmer_code', 'farmer code', 'code'] },
+      { key: 'farmer_name', label: 'Farmer name', guesses: ['farmer name', 'full name', 'grower name', 'attendee', 'participant'] },
+      { key: 'first_name', label: 'First name', guesses: ['first name', 'firstname', 'name', 'given name'] },
+      { key: 'surname', label: 'Surname', guesses: ['surname', 'last name', 'family name'] },
+      { key: 'national_id', label: 'National ID', guesses: ['national id', 'national_id', 'id number'] },
+      { key: 'city', label: 'District / City', guesses: ['district', 'city'] },
+      { key: 'hectares', label: 'Hectares *', guesses: ['hectares', 'hectarage', 'area', 'ha', 'farm size'] },
+    ],
+    sample: [
+      { 'Farmer code': 'KA1235', 'Farmer name': 'Dorothy Thandwa', District: 'Kadoma', Hectares: 1.2 },
+    ],
+  },
+  contracts: {
+    label: 'Contracts',
+    fields: [
+      { key: 'farmer_code', label: 'Farmer code', guesses: ['g/n', 'farmer_code', 'farmer code', 'code'] },
+      { key: 'farmer_name', label: 'Farmer name', guesses: ['farmer name', 'full name', 'grower name', 'attendee', 'participant'] },
+      { key: 'first_name', label: 'First name', guesses: ['first name', 'firstname', 'name', 'given name'] },
+      { key: 'surname', label: 'Surname', guesses: ['surname', 'last name', 'family name'] },
+      { key: 'national_id', label: 'National ID', guesses: ['national id', 'national_id', 'id number'] },
+      { key: 'national_id', label: 'National ID', guesses: ['national id', 'national_id', 'id number'] },
+      { key: 'cell_number', label: 'Phone', guesses: ['phone', 'cell', 'cell number'] },
+      { key: 'province', label: 'Province', guesses: ['province'] },
+      { key: 'city', label: 'District / City', guesses: ['district', 'city'] },
+      { key: 'ward', label: 'Ward', guesses: ['ward'] },
+      { key: 'officer_name', label: 'Recorded by', guesses: ['officer', 'recorded by'] },
+      { key: 'signed_at', label: 'Signed date', guesses: ['signed', 'signed date', 'date signed', 'date'] },
+    ],
+    sample: [
+      { 'Farmer code': 'KA1235', 'Farmer name': 'Dorothy Thandwa', 'National ID': '63-2378997B26', District: 'Kadoma', Ward: 'Ward 2 - Rimuka', 'Recorded by': 'Kadoma Phone', 'Signed date': '2026-12-15' },
+    ],
+  },
+  surveys: {
+    label: 'Survey answers',
+    fields: [
+      { key: 'farmer_code', label: 'Farmer code', guesses: ['g/n', 'farmer_code', 'farmer code', 'code'] },
+      { key: 'farmer_name', label: 'Farmer name', guesses: ['farmer name', 'full name', 'grower name', 'attendee', 'participant'] },
+      { key: 'first_name', label: 'First name', guesses: ['first name', 'firstname', 'name', 'given name'] },
+      { key: 'surname', label: 'Surname', guesses: ['surname', 'last name', 'family name'] },
+      { key: 'national_id', label: 'National ID', guesses: ['national id', 'national_id', 'id number'] },
+      { key: 'city', label: 'District / City', guesses: ['district', 'city'] },
+      { key: 'survey_title', label: 'Survey *', guesses: ['survey', 'survey title', 'survey name', 'questionnaire', 'form'] },
+      { key: 'answers', label: 'Answers', guesses: ['answers', 'answer', 'response'] },
+      { key: 'pest_pressure', label: 'Pests', guesses: ['pests', 'pest', 'pest pressure'] },
+      { key: 'notes', label: 'Notes', guesses: ['notes', 'remarks'] },
+    ],
+    sample: [
+      { 'Farmer code': 'KA1235', 'Farmer name': 'Dorothy Thandwa', District: 'Kadoma', Survey: 'Rosella survey', Answers: 'Are you growing rosella?: Yes', Pests: 'None', Notes: '' },
+    ],
+  },
+  processing: {
+    label: 'Processing',
+    fields: [
+      { key: 'step', label: 'Step *', guesses: ['step', 'stage', 'process'] },
+      { key: 'city', label: 'District / City', guesses: ['district', 'city'] },
+      { key: 'crop', label: 'Crop', guesses: ['crop', 'product', 'produce'] },
+      { key: 'qty_in', label: 'Quantity in', guesses: ['qty in', 'quantity in', 'loaded', 'weight in', 'kg in'] },
+      { key: 'qty_out', label: 'Quantity out', guesses: ['qty out', 'quantity out', 'weight out', 'kg out'] },
+      { key: 'worked_on', label: 'Date', guesses: ['date', 'worked on'] },
+      { key: 'vehicle_plate', label: 'Vehicle', guesses: ['vehicle', 'plate', 'truck'] },
+      { key: 'place_from', label: 'From', guesses: ['from', 'place from', 'origin'] },
+      { key: 'place_to', label: 'To', guesses: ['to', 'place to', 'destination'] },
+      { key: 'recorded_by', label: 'Recorded by', guesses: ['recorded by', 'officer'] },
+      { key: 'notes', label: 'Notes', guesses: ['notes', 'remarks'] },
+    ],
+    sample: [
+      { Step: 'Loading', District: 'Kadoma', Crop: 'Rosella', 'Quantity in': 120, Date: '2026-12-15', Vehicle: 'AEX 1234', From: 'Ward 2', To: 'Kadoma', 'Recorded by': 'Kadoma Phone', Notes: '' },
     ],
   },
   inputs: {
     label: 'Input Supplies Only',
     fields: [
       { key: 'farmer_code', label: 'Grower / Farmer Code *', guesses: ['g/n', 'farmer_code', 'farmer code', 'code'] },
+      { key: 'farmer_name', label: 'Farmer name', guesses: ['farmer name', 'full name', 'grower name', 'attendee', 'participant'] },
+      { key: 'first_name', label: 'First name', guesses: ['first name', 'firstname', 'name', 'given name'] },
+      { key: 'surname', label: 'Surname', guesses: ['surname', 'last name', 'family name'] },
+      { key: 'national_id', label: 'National ID', guesses: ['national id', 'national_id', 'id number'] },
       { key: 'city', label: 'District / City', guesses: ['district', 'city'] },
       { key: 'input_name', label: 'Input Item', guesses: ['input_name', 'input', 'item', 'variety'] },
       { key: 'quantity', label: 'Quantity *', guesses: ['quantity of seed', 'quantity', 'qty', 'number of transplant'] },
@@ -96,29 +200,6 @@ const SCHEMAS = {
     ],
     sample: [
       { 'G/N': 'AMW1-0001', District: 'Mwenezi', Input: 'Sesami Seed', Quantity: 12, Unit: 'kg', Value: 24, Date: '2026-04-23', Notes: 'From the input list' },
-    ],
-  },
-};
-
-const SOURCES = {
-  appsheet: {
-    label: 'AppSheet Excel',
-    blurb: 'Export the AppSheet table to Excel or CSV. Column titles in the first row are matched. A _RowNumber column is ignored.',
-    rows: [
-      ['Grower code, Farmer ID, Key', 'Farmer code'],
-      ['First name, Last name, Phone, National ID, Gender, Date of birth', 'Farmer record'],
-      ['Province, District, Ward', 'Place, and a new ward if it is not listed yet'],
-      ['Crop, Quantity, Amount, Date', 'Buying, or inputs when that is selected'],
-    ],
-  },
-  sap: {
-    label: 'SAP Excel',
-    blurb: 'Download the SAP list as a spreadsheet. Title rows above the columns are skipped. Name 1 is the farmer name. Material description is the crop.',
-    rows: [
-      ['Vendor, Vendor number, LIFNR', 'Farmer code'],
-      ['Name 1, Name 2, Telephone 1', 'Farmer name and phone'],
-      ['City, Region', 'District and province'],
-      ['Material description, Quantity, Net value, Document date', 'Crop buying'],
     ],
   },
 };
@@ -164,11 +245,12 @@ const SOURCE_GUESSES = {
   },
 };
 
-function fieldsFor(type, source) {
-  const extras = SOURCE_GUESSES[source] || {};
+function fieldsFor(type) {
+  const appsheet = SOURCE_GUESSES.appsheet || {};
+  const sap = SOURCE_GUESSES.sap || {};
   return SCHEMAS[type].fields.map((field) => ({
     ...field,
-    guesses: [...new Set([...(extras[field.key] || []), ...field.guesses])],
+    guesses: [...new Set([...(appsheet[field.key] || []), ...(sap[field.key] || []), ...field.guesses])],
   }));
 }
 
@@ -177,432 +259,314 @@ function isIgnoredColumn(name) {
   return clean === '_rownumber' || clean === 'row number' || clean === '_row number';
 }
 
-export default function ExcelImportPage({ onImported, products = [], inputCatalog = [] }) {
-  const cropNames = products
-    .filter((product) => product.active === undefined || Number(product.active) !== 0)
-    .map((product) => product.name)
-    .filter(Boolean);
-  const inputNames = inputCatalog.map((item) => item.name).filter(Boolean);
+const MODULES = [
+  ['farmers', 'Farmer records'],
+  ['inputs', 'Inputs given'],
+  ['buying', 'Crop buying'],
+  ['mappings', 'Farm maps'],
+  ['trainings', 'Training'],
+  ['activities', 'Field work'],
+  ['contracts', 'Contracts'],
+  ['surveys', 'Surveys'],
+  ['processing', 'Processing'],
+];
 
-  const [source, setSource] = useState('appsheet');
-  const [importType, setImportType] = useState('consolidated');
-  const [quantityTarget, setQuantityTarget] = useState('buying'); // 'buying' | 'inputs'
-  const [defaultCrop, setDefaultCrop] = useState('');
+function autoGuessMapping(cols, typeName) {
+  const fields = fieldsFor(typeName);
+  const usable = cols.filter((col) => !isIgnoredColumn(col));
+  const squash = (value) => String(value || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  const map = {};
+  for (const field of fields) {
+    const exact = usable.find((col) => {
+      const clean = col.toLowerCase().trim();
+      const flat = squash(col);
+      return clean === field.key || field.guesses.includes(clean) || field.guesses.some((guess) => squash(guess) === flat);
+    });
+    const partial = exact || usable.find((col) => {
+      const clean = col.toLowerCase().trim();
+      const flat = squash(col);
+      return field.guesses.some((guess) => guess.length >= 5 && (clean.includes(guess) || (squash(guess).length >= 5 && flat.includes(squash(guess)))));
+    });
+    map[field.key] = partial || '';
+  }
+  return map;
+}
+
+function readSheet(wb, sheetName, typeName) {
+  const ws = wb.Sheets[sheetName];
+  if (!ws) return null;
+  const aoa = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '', raw: false });
+  if (!aoa.length) return null;
+
+  const hints = ['g/n', 'farmer_code', 'farmer code', 'grower', 'farmer id', 'vendor', 'lifnr', 'name 1', 'material', '_rownumber', 'national id', 'surname', 'date of birth', 'dob', 'topic', 'training', 'crop', 'quantity', 'weight', 'survey', 'question', 'activity', 'hectares', 'step'];
+  let headerIdx = 0;
+  let bestScore = -1;
+  aoa.slice(0, 20).forEach((row, idx) => {
+    const cells = row.map((cell) => String(cell).toLowerCase().trim()).filter(Boolean);
+    if (cells.length < 2) return;
+    const joined = cells.join('|');
+    const score = hints.reduce((sum, hint) => sum + (joined.includes(hint) ? 1 : 0), 0);
+    if (score > bestScore) {
+      bestScore = score;
+      headerIdx = idx;
+    }
+  });
+
+  const columns = aoa[headerIdx].map((cell, index) => String(cell).trim() || `Column_${index + 1}`);
+  const rows = [];
+  for (let index = headerIdx + 1; index < aoa.length; index += 1) {
+    const rowArr = aoa[index];
+    if (!rowArr.some((cell) => String(cell).trim() !== '')) continue;
+    const firstTwo = `${rowArr[0] || ''} ${rowArr[1] || ''}`.toUpperCase();
+    if (firstTwo.includes('TOTAL')) continue;
+    const obj = {};
+    columns.forEach((colName, colIndex) => {
+      obj[colName] = rowArr[colIndex] !== undefined ? rowArr[colIndex] : '';
+    });
+    rows.push(obj);
+  }
+  return { columns, rows, aoa };
+}
+
+function mapRows(rows, columns, typeName) {
+  const mapping = autoGuessMapping(columns, typeName);
+  const used = new Set(Object.values(mapping).filter(Boolean));
+  return rows.map((row) => {
+    const obj = {};
+    for (const field of SCHEMAS[typeName].fields) {
+      const excelCol = mapping[field.key];
+      obj[field.key] = excelCol ? row[excelCol] : '';
+    }
+    if (typeName === 'surveys') {
+      const extras = Object.entries(row)
+        .filter(([col, val]) => !used.has(col) && String(val).trim() && !isIgnoredColumn(col))
+        .map(([col, val]) => `${col}: ${val}`);
+      if (extras.length) obj.answers = [obj.answers, ...extras].filter(Boolean).join('\n');
+    }
+    return obj;
+  });
+}
+
+function sheetTitle(fileName, sheetName) {
+  const fromSheet = /^(sheet\s*\d*|template)$/i.test(String(sheetName || '').trim()) ? '' : String(sheetName || '').trim();
+  const fromFile = String(fileName || '').replace(/\.(xlsx|xls|csv)$/i, '').trim();
+  return fromSheet || fromFile;
+}
+
+function looksLikeQuestions(columns) {
+  return columns.some((col) => ['question', 'questions', 'survey question'].includes(String(col).toLowerCase().trim()));
+}
+
+function suggestType(columns) {
+  const names = columns.map((col) => String(col || '').toLowerCase().trim());
+  const has = (text) => names.some((name) => name === text || name.includes(text));
+  if (has('training topic') || has('trainer') || has('training date')) return 'trainings';
+  if (has('question')) return 'surveys';
+  if (has('field work') || has('activity')) return 'activities';
+  if (names.some((name) => name === 'step' || name === 'stage')) return 'processing';
+  if (has('hectare')) return 'mappings';
+  if (has('signed')) return 'contracts';
+  if (has('input')) return 'inputs';
+  return '';
+}
+
+export default function ExcelImportPage({ onImported, initialType = 'farmers' }) {
+  const knownType = MODULES.some(([id]) => id === initialType) ? initialType : 'farmers';
+  const [importType, setImportType] = useState(knownType);
+  const [importing, setImporting] = useState(false);
+  const [resultMsg, setResultMsg] = useState('');
+  const [fileName, setFileName] = useState('');
   const [workbook, setWorkbook] = useState(null);
   const [sheetNames, setSheetNames] = useState([]);
   const [selectedSheet, setSelectedSheet] = useState('');
-  const [fileName, setFileName] = useState('');
-  const [excelColumns, setExcelColumns] = useState([]);
-  const [rawRows, setRawRows] = useState([]);
-  const [headerRowIdx, setHeaderRowIdx] = useState(0);
+  const [columns, setColumns] = useState([]);
+  const [rows, setRows] = useState([]);
   const [mapping, setMapping] = useState({});
-  const [importing, setImporting] = useState(false);
-  const [resultMsg, setResultMsg] = useState('');
-
-  const schema = SCHEMAS[importType];
-  const nameChoices = quantityTarget === 'inputs' ? inputNames : cropNames;
-  const nameLabel = quantityTarget === 'inputs' ? 'input list' : 'product list';
-  const choiceKey = nameChoices.join('|');
 
   useEffect(() => {
-    const choices = choiceKey ? choiceKey.split('|') : [];
-    if (defaultCrop && !choices.includes(defaultCrop)) setDefaultCrop('');
-  }, [choiceKey, defaultCrop]);
+    if (!initialType || !MODULES.some(([id]) => id === initialType) || initialType === importType) return;
+    setImportType(initialType);
+    setResultMsg('');
+    if (columns.length) setMapping(autoGuessMapping(columns, initialType));
+  }, [initialType]);
 
-  const autoGuessMapping = (cols, typeName, sourceName) => {
-    const fields = fieldsFor(typeName, sourceName);
-    const usable = cols.filter((col) => !isIgnoredColumn(col));
-    const squash = (value) => String(value || '').toLowerCase().replace(/[^a-z0-9]/g, '');
-    const map = {};
-    for (const f of fields) {
-      const exact = usable.find((c) => {
-        const clean = c.toLowerCase().trim();
-        const flat = squash(c);
-        return clean === f.key || f.guesses.includes(clean) || f.guesses.some((guess) => squash(guess) === flat);
-      });
-      const partial = exact || usable.find((c) => {
-        const clean = c.toLowerCase().trim();
-        const flat = squash(c);
-        return f.guesses.some((guess) => clean.includes(guess) || (squash(guess).length >= 4 && flat.includes(squash(guess))));
-      });
-      map[f.key] = partial || '';
+  const loadSheet = (wb, sheetName, typeName) => {
+    const parsed = readSheet(wb, sheetName, typeName);
+    if (!parsed) {
+      setColumns([]);
+      setRows([]);
+      setMapping({});
+      return;
     }
-    return map;
+    const nextType = suggestType(parsed.columns) || typeName;
+    setColumns(parsed.columns);
+    setRows(parsed.rows);
+    setMapping(autoGuessMapping(parsed.columns, nextType));
+    if (nextType !== typeName) setImportType(nextType);
   };
 
-  // Smart parser: auto-detects where real column headers are (skips Row 1 merged title!)
-  const parseSheetData = (wb, sheetName, typeOverride = importType, forcedHeaderRow = null, sourceOverride = source) => {
-    const ws = wb.Sheets[sheetName];
-    const aoa = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '', raw: false });
-    if (aoa.length === 0) return;
-
-    let detectedIdx = forcedHeaderRow;
-    if (detectedIdx === null) {
-      const hints = ['g/n', 'farmer_code', 'farmer code', 'grower', 'farmer id', 'vendor', 'lifnr', 'name 1', 'material', '_rownumber', 'national id', 'surname', 'date of birth', 'dob'];
-      let bestIdx = 0;
-      let bestScore = -1;
-      aoa.slice(0, 20).forEach((row, idx) => {
-        const cells = row.map((cell) => String(cell).toLowerCase().trim()).filter(Boolean);
-        if (cells.length < 3) return;
-        const joined = cells.join('|');
-        const score = hints.reduce((sum, hint) => sum + (joined.includes(hint) ? 1 : 0), 0) + (cells.length >= 4 ? 1 : 0);
-        if (score > bestScore) {
-          bestScore = score;
-          bestIdx = idx;
-        }
-      });
-      detectedIdx = bestScore >= 2 ? bestIdx : 0;
-    }
-
-    setHeaderRowIdx(detectedIdx);
-    const headerCells = aoa[detectedIdx].map((h, i) => String(h).trim() || `Column_${i + 1}`);
-    const dataRows = [];
-
-    for (let r = detectedIdx + 1; r < aoa.length; r++) {
-      const rowArr = aoa[r];
-      const hasAnyValue = rowArr.some((cell) => String(cell).trim() !== '');
-      if (!hasAnyValue) continue;
-      // Skip TOTAL summary rows
-      const firstTwo = `${rowArr[0] || ''} ${rowArr[1] || ''}`.toUpperCase();
-      if (firstTwo.includes('TOTAL')) continue;
-
-      const obj = {};
-      headerCells.forEach((colName, idx) => {
-        obj[colName] = rowArr[idx] !== undefined ? rowArr[idx] : '';
-      });
-      dataRows.push(obj);
-    }
-
-    setExcelColumns(headerCells);
-    setRawRows(dataRows);
-    setMapping(autoGuessMapping(headerCells, typeOverride, sourceOverride));
-  };
-
-  const handleFile = (e) => {
-    const file = e.target.files?.[0];
+  const handleFile = (event) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
     if (!file) return;
     setFileName(file.name);
     setResultMsg('');
-
     const reader = new FileReader();
-    reader.onerror = () => {
-      alert('That file could not be read. Save it as .xlsx and try again.');
-    };
-    reader.onload = (evt) => {
+    reader.onerror = () => setResultMsg('That file could not be read.');
+    reader.onload = (loadEvent) => {
       try {
-        const data = new Uint8Array(evt.target.result);
-        const wb = XLSX.read(data, { type: 'array' });
+        const wb = XLSX.read(new Uint8Array(loadEvent.target.result), { type: 'array' });
+        let bestName = wb.SheetNames[0] || '';
+        let bestCount = -1;
+        wb.SheetNames.forEach((name) => {
+          const parsed = readSheet(wb, name, importType);
+          const count = parsed ? parsed.rows.length : 0;
+          if (count > bestCount) {
+            bestCount = count;
+            bestName = name;
+          }
+        });
         setWorkbook(wb);
         setSheetNames(wb.SheetNames);
-        const first = wb.SheetNames[0];
-        setSelectedSheet(first);
-        parseSheetData(wb, first, importType, null, source);
-        window.setTimeout(() => {
-          document.getElementById('import-result')?.scrollIntoView({ block: 'start' });
-        }, 50);
+        setSelectedSheet(bestName);
+        loadSheet(wb, bestName, importType);
       } catch {
-        alert('That spreadsheet could not be read. Check that the first row has the column titles.');
+        setResultMsg('That spreadsheet could not be read.');
       }
     };
     reader.readAsArrayBuffer(file);
-    e.target.value = '';
-  };
-
-  const downloadTemplate = () => {
-    const ws = XLSX.utils.json_to_sheet(schema.sample);
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, 'Template');
-    XLSX.writeFile(wb, `OrganicAfrica_${importType}_Template.xlsx`);
   };
 
   const handleImport = async () => {
-    if (rawRows.length === 0) return;
+    if (!rows.length) return;
     setImporting(true);
     setResultMsg('');
     try {
-      const mappedRows = rawRows.map((row) => {
+      const title = sheetTitle(fileName, selectedSheet);
+      if (importType === 'surveys' && looksLikeQuestions(columns)) {
+        const grid = [columns, ...rows.map((row) => columns.map((col) => row[col] ?? ''))];
+        const surveys = parseSurveySheet(grid, title);
+        if (!surveys.length) {
+          setResultMsg('Nothing was saved. No questions were found in that file.');
+          return;
+        }
+        for (const survey of surveys) {
+          const res = await api('/api/admin/surveys', { method: 'POST', body: JSON.stringify(survey) });
+          const json = await res.json().catch(() => ({}));
+          if (!res.ok) {
+            setResultMsg(`Nothing was saved. ${json.error || 'The survey could not be saved.'}`);
+            return;
+          }
+        }
+        setResultMsg(surveys.length === 1 ? `Imported. Saved "${surveys[0].title}".` : `Imported. Saved ${surveys.length} surveys.`);
+        if (onImported) onImported();
+        return;
+      }
+
+      const mappedRows = rows.map((row) => {
         const obj = {};
-        for (const f of schema.fields) {
-          const excelCol = mapping[f.key];
-          obj[f.key] = excelCol ? row[excelCol] : '';
+        for (const field of SCHEMAS[importType].fields) {
+          const excelCol = mapping[field.key];
+          obj[field.key] = excelCol ? row[excelCol] : '';
+        }
+        if (importType === 'surveys') {
+          const used = new Set(Object.values(mapping).filter(Boolean));
+          const extras = Object.entries(row)
+            .filter(([col, val]) => !used.has(col) && String(val).trim() && !isIgnoredColumn(col))
+            .map(([col, val]) => `${col}: ${val}`);
+          if (extras.length) obj.answers = [obj.answers, ...extras].filter(Boolean).join('\n');
         }
         return obj;
       });
 
       const res = await api('/api/admin/import', {
         method: 'POST',
-        body: JSON.stringify({
-          type: importType,
-          rows: mappedRows,
-          quantityTarget,
-          ...(importType === 'consolidated' ? { defaultCrop } : {}),
-        }),
+        body: JSON.stringify({ type: importType, rows: mappedRows, fallbackTitle: title }),
       });
-      const json = await res.json();
+      const json = await res.json().catch(() => ({}));
       if (!res.ok) {
-        alert(`Import failed: ${json.error || res.statusText}`);
-      } else {
-        const skipped = Array.isArray(json.skippedNames) ? json.skippedNames : [];
-        const saved = json.details || `${json.importedCount} rows saved to MySQL!`;
-        setResultMsg(
-          skipped.length && !json.importedCount
-            ? `Nothing was saved. These names are not on the list: ${skipped.join(', ')}.`
-            : `Imported. ${saved}`
-        );
-        if (onImported) onImported();
+        setResultMsg(`Nothing was saved. ${json.error || 'The file could not be saved.'}`);
+        return;
       }
+      const saved = json.details || `${json.importedCount || 0} rows saved.`;
+      setResultMsg(!json.importedCount ? `Nothing was saved. ${saved}` : `Imported. ${saved}`);
+      if (onImported) onImported();
     } catch {
-      alert('Cannot reach backend server.');
+      setResultMsg('That spreadsheet could not be saved.');
     } finally {
       setImporting(false);
     }
   };
 
+  const schema = SCHEMAS[importType];
+
   return (
     <div className="card">
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 10, marginBottom: 8 }}>
-        <div>
-          <h3 style={{ marginBottom: 6 }}>Move data in from AppSheet or SAP Excel</h3>
-          <p className="migrate-lead">
-            Organic Africa does not sign in to AppSheet or SAP. It reads the Excel file those systems export, matches the columns, and writes the rows into the office database in one save.
-          </p>
-        </div>
-        <button type="button" className="btn-sm-green" style={{ background: '#6e7330' }} onClick={downloadTemplate}>
-          <FileSpreadsheet size={14} style={{ marginRight: 6, verticalAlign: 'middle' }} />
-          Download Sample Template
-        </button>
-      </div>
-
-      <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'center', marginBottom: 16 }}>
+      <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'center' }}>
+        <select
+          className="city-select"
+          aria-label="What to upload"
+          value={importType}
+          onChange={(event) => {
+            const nextType = event.target.value;
+            setImportType(nextType);
+            setResultMsg('');
+            if (columns.length) setMapping(autoGuessMapping(columns, nextType));
+          }}
+        >
+          {MODULES.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+        </select>
         <label className="btn-sm-green" style={{ display: 'inline-flex', alignItems: 'center', cursor: 'pointer', margin: 0 }}>
           <Upload size={14} style={{ marginRight: 6 }} />
           Choose Excel file
           <input type="file" accept=".xlsx,.xls,.csv" onChange={handleFile} style={{ display: 'none' }} />
         </label>
-        <span style={{ fontSize: 13, color: '#3e4216', fontWeight: 700 }}>
-          {fileName || 'No file chosen yet. .xlsx, .xls, or .csv'}
-        </span>
-      </div>
-
-      <div className="migrate-steps">
-        <div className="migrate-step">
-          <strong>1. File</strong>
-          <p>Accepts .xlsx, .xls, and .csv, including workbooks with more than one sheet.</p>
-        </div>
-        <div className="migrate-step">
-          <strong>2. Find the columns</strong>
-          <p>Title rows and SAP report headers are skipped. The header row can be set by hand if the file is unusual.</p>
-        </div>
-        <div className="migrate-step">
-          <strong>3. Match</strong>
-          <p>AppSheet titles and SAP titles are lined up with farmer, place, crop, and money fields. Any match can be changed before saving.</p>
-        </div>
-        <div className="migrate-step">
-          <strong>4. Check</strong>
-          <p>Total rows are dropped. Dollar signs and commas are removed from numbers. A crop or input is saved only when that name is already on the office list.</p>
-        </div>
-        <div className="migrate-step">
-          <strong>5. Save</strong>
-          <p>Farmers, wards, buying, inputs, and training go in together. The same farmer code updates the existing person instead of adding a second one.</p>
-        </div>
-      </div>
-
-      <div className="source-switch" role="group" aria-label="File source">
-        {Object.entries(SOURCES).map(([id, item]) => (
-          <button
-            key={id}
-            type="button"
-            className={source === id ? 'active' : ''}
-            onClick={() => {
-              setSource(id);
-              if (workbook && selectedSheet) parseSheetData(workbook, selectedSheet, importType, null, id);
-            }}
-          >
-            {item.label}
-          </button>
-        ))}
-      </div>
-      <p className="migrate-lead" style={{ marginBottom: 12 }}>{SOURCES[source].blurb}</p>
-      <div className="table-wrap" style={{ marginBottom: 16 }}>
-        <table>
-          <thead>
-            <tr><th>Columns in the {SOURCES[source].label}</th><th>What Organic Africa writes</th></tr>
-          </thead>
-          <tbody>
-            {SOURCES[source].rows.map(([from, to]) => (
-              <tr key={from}><td>{from}</td><td>{to}</td></tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-
-      {resultMsg && (
-        <div style={{
-          background: resultMsg.startsWith('Nothing') ? '#fef3c7' : '#e8ead4',
-          border: `1px solid ${resultMsg.startsWith('Nothing') ? '#d97706' : '#6e7330'}`,
-          color: resultMsg.startsWith('Nothing') ? '#92400e' : '#3e4216',
-          padding: 12,
-          borderRadius: 0,
-          marginBottom: 14,
-          fontWeight: 700,
-        }}
-        >
-          {resultMsg}
-        </div>
-      )}
-
-      <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'flex-end', marginBottom: 16 }}>
-        <div>
-          <label style={{ fontSize: 12, fontWeight: 700, color: '#4b5563', display: 'block', marginBottom: 4 }}>
-            1. Import Mode
-          </label>
+        {fileName ? <span style={{ fontSize: 13, fontWeight: 700 }}>{fileName}</span> : null}
+        {sheetNames.length > 1 ? (
           <select
             className="city-select"
-            value={importType}
-            onChange={(e) => {
-              const nextType = e.target.value;
-              setImportType(nextType);
-              setResultMsg('');
-              if (workbook && selectedSheet) {
-                parseSheetData(workbook, selectedSheet, nextType, null, source);
-              }
+            aria-label="Sheet"
+            value={selectedSheet}
+            onChange={(event) => {
+              const nextSheet = event.target.value;
+              setSelectedSheet(nextSheet);
+              if (workbook) loadSheet(workbook, nextSheet, importType);
             }}
           >
-            <option value="consolidated">Consolidated Sheet (Farmers + Buying/Inputs + Wards)</option>
-            <option value="farmers">Farmers Only (Registrations)</option>
-            <option value="buying">Buying / Purchases Only</option>
-            <option value="trainings">Trainings Only</option>
-            <option value="inputs">Input Supplies Only</option>
+            {sheetNames.map((name) => <option key={name} value={name}>{name}</option>)}
           </select>
-        </div>
-
-        {importType === 'consolidated' && (
-          <>
-            <div>
-              <label style={{ fontSize: 12, fontWeight: 700, color: '#4b5563', display: 'block', marginBottom: 4 }}>
-                Quantity &amp; Value Goes To:
-              </label>
-              <select className="city-select" value={quantityTarget} onChange={(e) => setQuantityTarget(e.target.value)}>
-                <option value="buying">Buying / Purchases</option>
-                <option value="inputs">Input Supplies (Seeds/Transplants)</option>
-              </select>
-            </div>
-            <div>
-              <label style={{ fontSize: 12, fontWeight: 700, color: '#4b5563', display: 'block', marginBottom: 4 }}>
-                If a row has no crop
-              </label>
-              <select className="city-select" value={defaultCrop} onChange={(e) => setDefaultCrop(e.target.value)}>
-                <option value="">Use the Crop column only</option>
-                {nameChoices.map((name) => <option key={name} value={name}>{name}</option>)}
-              </select>
-              <p style={{ fontSize: 12, color: '#6b7280', margin: '6px 0 0' }}>
-                Map Crop / Product when the file has more than one. Each name must already be on the {nameLabel}.
-              </p>
-            </div>
-          </>
-        )}
-
+        ) : null}
       </div>
 
-      {(importType === 'buying' || importType === 'inputs') && (
-        <p style={{ fontSize: 12, color: '#6b7280', margin: '-6px 0 14px' }}>
-          A name in the file is saved only when it already matches the {importType === 'inputs' ? 'input list' : 'product list'}
-          {(importType === 'inputs' ? inputNames : cropNames).length
-            ? `: ${(importType === 'inputs' ? inputNames : cropNames).join(', ')}`
-            : ''}. Other names are skipped.
+      {resultMsg ? (
+        <p style={{ margin: '14px 0 0', fontWeight: 700, color: resultMsg.startsWith('Nothing') || resultMsg.startsWith('That') ? '#92400e' : '#3e4216' }}>
+          {resultMsg}
         </p>
-      )}
+      ) : null}
 
-      {sheetNames.length > 0 && (
-        <div id="import-result" style={{ display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'center', marginBottom: 14, background: '#f7f8f2', padding: 10, borderRadius: 0, scrollMarginTop: 220 }}>
-          <div>
-            <strong style={{ fontSize: 12, color: '#14110e', marginRight: 6 }}>Sheet Tab:</strong>
-            <select
-              className="city-select"
-              value={selectedSheet}
-              onChange={(e) => {
-                setSelectedSheet(e.target.value);
-                parseSheetData(workbook, e.target.value, importType, null, source);
-              }}
-            >
-              {sheetNames.map((s) => <option key={s} value={s}>{s}</option>)}
-            </select>
+      {rows.length > 0 && schema ? (
+        <div style={{ marginTop: 16 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 10 }}>
+            {schema.fields.map((field) => (
+              <div key={field.key} style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                <span style={{ fontSize: 12, fontWeight: 700 }}>{field.label.replace(' *', '')}</span>
+                <select
+                  className="inline-input"
+                  value={mapping[field.key] || ''}
+                  onChange={(event) => setMapping({ ...mapping, [field.key]: event.target.value })}
+                >
+                  <option value="">Not in file</option>
+                  {columns.map((col) => <option key={col} value={col}>{col}</option>)}
+                </select>
+              </div>
+            ))}
           </div>
-          <div>
-            <strong style={{ fontSize: 12, color: '#14110e', marginRight: 6 }}>Header Row #:</strong>
-            <input
-              type="number"
-              min="1"
-              max="20"
-              className="inline-input"
-              style={{ width: 70, padding: '5px 8px' }}
-              value={headerRowIdx + 1}
-              onChange={(e) => parseSheetData(workbook, selectedSheet, importType, Math.max(0, Number(e.target.value) - 1), source)}
-            />
-          </div>
-          <span style={{ fontSize: 12, color: '#3e4216', fontWeight: 600 }}>
-            Detected {rawRows.length} data rows in "{selectedSheet}"
-          </span>
+          <button type="button" className="btn-sm-green" style={{ marginTop: 14 }} disabled={importing} onClick={handleImport}>
+            <Upload size={14} style={{ marginRight: 6, verticalAlign: 'middle' }} />
+            {importing ? 'Importing…' : `Import ${rows.length} rows`}
+          </button>
         </div>
-      )}
-
-      {rawRows.length > 0 && (
-        <div>
-          <div style={{ background: '#f9fafb', border: '1px solid #e5e7eb', borderRadius: 0, padding: 14, marginBottom: 16 }}>
-            <h4 style={{ fontSize: 14, marginBottom: 10 }}>
-              3. Column Mapping ({fileName})
-            </h4>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 10 }}>
-              {schema.fields.map((f) => (
-                <div key={f.key} style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                  <span style={{ fontSize: 12, fontWeight: 600, color: '#374151' }}>{f.label}</span>
-                  <select
-                    className="inline-input"
-                    value={mapping[f.key] || ''}
-                    onChange={(e) => setMapping({ ...mapping, [f.key]: e.target.value })}
-                  >
-                    <option value="">-- Skip / Not in file --</option>
-                    {excelColumns.map((col) => (
-                      <option key={col} value={col}>{col}</option>
-                    ))}
-                  </select>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
-            <span style={{ fontSize: 13, color: '#4b5563' }}>
-              Previewing first {Math.min(5, rawRows.length)} of {rawRows.length} rows:
-            </span>
-            <button type="button" className="btn-sm-green" disabled={importing} onClick={handleImport}>
-              <Upload size={14} style={{ marginRight: 6, verticalAlign: 'middle' }} />
-              {importing ? 'Importing...' : `Confirm & Import ${rawRows.length} Rows`}
-            </button>
-          </div>
-
-          <div className="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  {schema.fields.filter((f) => mapping[f.key]).map((f) => (
-                    <th key={f.key}>{f.label}</th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {rawRows.slice(0, 5).map((r, i) => (
-                  <tr key={i}>
-                    {schema.fields.filter((f) => mapping[f.key]).map((f) => (
-                      <td key={f.key}>{String(r[mapping[f.key]] ?? '')}</td>
-                    ))}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
+      ) : null}
     </div>
   );
 }
