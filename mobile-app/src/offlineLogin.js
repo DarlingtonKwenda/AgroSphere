@@ -41,6 +41,7 @@ export async function saveDirectory(incoming, city) {
     trainings: incoming?.trainings?.length ? incoming.trainings : (prev?.trainings || []),
     surveyTemplates: incoming?.surveyTemplates?.length ? incoming.surveyTemplates : (prev?.surveyTemplates || []),
     certifications: incoming?.certifications?.length ? incoming.certifications : (prev?.certifications || []),
+    clusters: incoming?.clusters?.length ? incoming.clusters : (prev?.clusters || []),
     byPlace,
     savedAt: new Date().toISOString(),
   };
@@ -97,6 +98,7 @@ export function matchOfflineLogin(directory, { username, password }) {
         trainings: directory.trainings || [],
         surveyTemplates: directory.surveyTemplates || [],
         certifications: directory.certifications || [],
+        clusters: directory.clusters || [],
         farmers: snap.farmers || [],
         bags: snap.bags || [],
         purchases: snap.purchases || [],

@@ -181,4 +181,85 @@ function buildContractPdf(row) {
   return pdfDocument(objects);
 }
 
-module.exports = { buildContractPdf, signatureBuffer, CONTRACT_PARAGRAPHS, CONTRACT_TITLE };
+const GROUP_PARAGRAPHS = [
+  'This contract is between the company named below and the farmers registered in this cluster.',
+  'The contract stays with the cluster leader. The leader signs for the group.',
+  'A farmer joins this contract by being registered in the cluster.',
+  'The farmers agree to supply crops through this cluster and to accept the crop price published by the office on the day of buying.',
+  'The office agrees to keep this cluster list and this signed contract, and to pay for crop that is weighed and recorded.',
+  'By signing, the cluster leader confirms the group has been told about this contract and agrees to it.',
+];
+
+function buildClusterContractPdf(row, members = []) {
+  const lines = [
+    'Cluster contract',
+    '',
+    `Company: ${row.company || '-'}`,
+    `Cluster: ${row.cluster_name || '-'}`,
+    `Cluster leader: ${row.leader_name || '-'}`,
+    `Place: ${[row.ward, row.city].filter(Boolean).join(', ') || '-'}`,
+    `Signed: ${String(row.signed_at || row.created_at || '').replace('T', ' ').slice(0, 16) || '-'}`,
+    `Recorded by: ${row.officer_name || '-'}`,
+    '',
+  ];
+  GROUP_PARAGRAPHS.forEach((paragraph) => {
+    lines.push(...wrapLine(paragraph));
+    lines.push('');
+  });
+  if (members.length) {
+    lines.push(`Farmers on this contract (${members.length}):`);
+    members.slice(0, 18).forEach((farmer) => {
+      const name = `${farmer.first_name || ''} ${farmer.surname || ''}`.trim();
+      lines.push(...wrapLine(`${farmer.farmer_code || '-'}  ${name}`));
+    });
+    if (members.length > 18) lines.push(`and ${members.length - 18} more`);
+    lines.push('');
+  }
+
+  const pictures = [
+    ['Cluster leader signature', imageObject(signatureBuffer(row.signature_jpeg)), 240, 72],
+  ].filter((item) => item[1]);
+
+  const commands = ['BT', '/F1 16 Tf'];
+  let y = 800;
+  lines.forEach((line, index) => {
+    if (y < 150) return;
+    const size = index === 0 ? 18 : 11;
+    commands.push(`/F1 ${size} Tf`);
+    commands.push(`1 0 0 1 48 ${y} Tm (${escapePdfText(line)}) Tj`);
+    y -= index === 0 ? 26 : 14;
+  });
+  commands.push('ET');
+
+  const drawn = [];
+  pictures.forEach(([label, image, maxW, maxH]) => {
+    const room = y - 40;
+    if (room < 64) return;
+    const box = fitBox(image.size, maxW, Math.min(maxH, room - 18));
+    const imageName = `Im${drawn.length + 1}`;
+    y -= 16;
+    commands.push('BT', '/F1 11 Tf', `1 0 0 1 48 ${y} Tm (${escapePdfText(label)}) Tj`, 'ET');
+    y -= box.height + 4;
+    commands.push(`q ${box.width} 0 0 ${box.height} 48 ${y} cm /${imageName} Do Q`);
+    y -= 8;
+    drawn.push(image);
+  });
+
+  const objects = [
+    null,
+    null,
+    null,
+    streamObject(commands),
+    Buffer.from('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>'),
+  ];
+  const images = drawn.map((image, index) => {
+    objects.push(image.body);
+    return { name: `Im${index + 1}`, id: objects.length };
+  });
+  objects[2] = pageObject(4, images);
+  objects[0] = Buffer.from('<< /Type /Catalog /Pages 2 0 R >>');
+  objects[1] = Buffer.from('<< /Type /Pages /Kids [3 0 R] /Count 1 >>');
+  return pdfDocument(objects);
+}
+
+module.exports = { buildContractPdf, buildClusterContractPdf, signatureBuffer, CONTRACT_PARAGRAPHS, CONTRACT_TITLE, GROUP_PARAGRAPHS };

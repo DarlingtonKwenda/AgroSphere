@@ -1,73 +1,84 @@
 import { useEffect, useRef, useState } from 'react';
 import { db } from '../db';
 import { makeUuid } from '../utils';
-import FarmerCodeField from '../components/FarmerCodeField';
+import { sameDistrict } from '../farmerSearch';
 import MobilePager, { pageOf } from '../components/MobilePager';
 
-const CONTRACT_LINES = [
-  'This contract is between the farmer named below and the farm office.',
-  'The farmer agrees to give a true name, national ID, phone number, and farm location.',
-  'The farmer agrees to supply crops through this office and to accept the crop price published by the office on the day of buying.',
-  'The farmer agrees that inputs given by the office are for the registered farm.',
-  'The office agrees to keep this registration and this signed contract.',
-  'The office agrees to pay the farmer for crop that is weighed and recorded, and to record inputs given to the farmer.',
-  'By signing, the farmer confirms they have read this contract and agree to it.',
+const GROUP_LINES = [
+  'This contract is between the company named below and the farmers registered in this cluster.',
+  'The contract stays with the cluster leader. The leader signs for the group.',
+  'A farmer joins this contract by being registered in the cluster.',
+  'The farmers agree to supply crops through this cluster and to accept the crop price published by the office on the day of buying.',
+  'The office agrees to keep this cluster list and this signed contract, and to pay for crop that is weighed and recorded.',
+  'By signing, the cluster leader confirms the group has been told about this contract and agrees to it.',
 ];
 
 function farmerName(row) {
   return `${row?.first_name || ''} ${row?.surname || ''}`.trim() || row?.farmer_name || row?.farmer_code || 'Farmer';
 }
 
-export default function ContractScreen({ agent, farmers = [], onSaved, openHistory = false }) {
-  const [viewMode, setViewMode] = useState(openHistory ? 'history' : 'form');
-  const [historyList, setHistoryList] = useState([]);
-  const [histPage, setHistPage] = useState(1);
-  const [farmerCode, setFarmerCode] = useState('');
-  const [picked, setPicked] = useState(null);
+function membershipsOf(farmer) {
+  return Array.isArray(farmer?.memberships) ? farmer.memberships : [];
+}
+
+function sameText(a, b) {
+  return String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase();
+}
+
+function inCluster(farmer, cluster) {
+  return membershipsOf(farmer).some((item) => (
+    item.company === cluster.company
+    && (
+      String(item.cluster_id) === String(cluster.id)
+      || (item.cluster_name === cluster.name && sameText(item.ward, cluster.ward))
+    )
+  ));
+}
+
+function pointOf(canvas, event) {
+  const rect = canvas.getBoundingClientRect();
+  const point = event.touches ? event.touches[0] : event;
+  return {
+    x: ((point.clientX - rect.left) / rect.width) * canvas.width,
+    y: ((point.clientY - rect.top) / rect.height) * canvas.height,
+  };
+}
+
+export default function ContractScreen({ agent, farmers = [], clusters = [], clusterContracts = [], onSaved }) {
+  const [company, setCompany] = useState('');
+  const [ward, setWard] = useState('');
+  const [clusterId, setClusterId] = useState('');
+  const [page, setPage] = useState(1);
+  const [localSigned, setLocalSigned] = useState([]);
+  const [signing, setSigning] = useState(false);
   const [hasInk, setHasInk] = useState(false);
-  const [photo, setPhoto] = useState('');
+  const [saving, setSaving] = useState(false);
   const canvasRef = useRef(null);
-  const photoInputRef = useRef(null);
-  const videoRef = useRef(null);
-  const streamRef = useRef(null);
   const drawing = useRef(false);
-  const [cameraOn, setCameraOn] = useState(false);
-  const [cameraNote, setCameraNote] = useState('');
 
-  const selected = farmers.find((row) => row.farmer_code === farmerCode)
-    || (picked && picked.farmer_code === farmerCode ? picked : null);
-
-  const loadHistory = async () => {
-    const rows = await db.contracts.where('city').equals(agent.city).toArray();
-    rows.sort((a, b) => String(b.signed_at || '').localeCompare(String(a.signed_at || '')));
-    setHistoryList(rows);
+  const loadLocal = async () => {
+    const rows = await db.contracts.toArray();
+    setLocalSigned(rows.filter((row) => row.cluster_id));
   };
 
-  const stopCamera = () => {
-    const stream = streamRef.current;
-    if (stream) {
-      stream.getTracks().forEach((track) => track.stop());
-      streamRef.current = null;
-    }
-    setCameraOn(false);
-  };
+  useEffect(() => {
+    loadLocal();
+  }, [clusterContracts]);
 
-  useEffect(() => () => {
-    const stream = streamRef.current;
-    if (stream) stream.getTracks().forEach((track) => track.stop());
-  }, []);
+  const localClusters = clusters.filter((item) => sameDistrict(item.city, agent.city));
+  const companies = [...new Set(localClusters.map((item) => item.company))];
+  const wardNames = [...new Set(localClusters.filter((item) => !company || item.company === company).map((item) => item.ward).filter(Boolean))]
+    .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+  const choices = localClusters.filter((item) => (!company || item.company === company) && (!ward || item.ward === ward));
+  const selected = choices.find((item) => String(item.id) === String(clusterId));
+  const members = selected ? farmers.filter((farmer) => inCluster(farmer, selected)) : [];
+  const pageRows = pageOf(members, page);
+  const signed = selected
+    ? (localSigned.find((row) => String(row.cluster_id) === String(selected.id))
+      || clusterContracts.find((row) => String(row.cluster_id) === String(selected.id)))
+    : null;
 
   useEffect(() => {
-    if (viewMode !== 'form') stopCamera();
-  }, [viewMode]);
-
-  useEffect(() => {
-    if (!cameraOn || !videoRef.current || !streamRef.current) return;
-    videoRef.current.srcObject = streamRef.current;
-  }, [cameraOn]);
-
-  useEffect(() => {
-    loadHistory();
     const canvas = canvasRef.current;
     if (!canvas) return;
     const context = canvas.getContext('2d');
@@ -76,23 +87,15 @@ export default function ContractScreen({ agent, farmers = [], onSaved, openHisto
     context.strokeStyle = '#14110e';
     context.lineWidth = 2.5;
     context.lineCap = 'round';
-  }, [viewMode, agent.city]);
-
-  const pointFromEvent = (event) => {
-    const canvas = canvasRef.current;
-    const rect = canvas.getBoundingClientRect();
-    const source = event.touches ? event.touches[0] : event;
-    return {
-      x: ((source.clientX - rect.left) / rect.width) * canvas.width,
-      y: ((source.clientY - rect.top) / rect.height) * canvas.height,
-    };
-  };
+    setHasInk(false);
+  }, [clusterId, signing]);
 
   const startDraw = (event) => {
     event.preventDefault();
+    const canvas = canvasRef.current;
+    const context = canvas.getContext('2d');
+    const point = pointOf(canvas, event);
     drawing.current = true;
-    const context = canvasRef.current.getContext('2d');
-    const point = pointFromEvent(event);
     context.beginPath();
     context.moveTo(point.x, point.y);
   };
@@ -100,8 +103,9 @@ export default function ContractScreen({ agent, farmers = [], onSaved, openHisto
   const moveDraw = (event) => {
     if (!drawing.current) return;
     event.preventDefault();
-    const context = canvasRef.current.getContext('2d');
-    const point = pointFromEvent(event);
+    const canvas = canvasRef.current;
+    const context = canvas.getContext('2d');
+    const point = pointOf(canvas, event);
     context.lineTo(point.x, point.y);
     context.stroke();
     setHasInk(true);
@@ -111,207 +115,116 @@ export default function ContractScreen({ agent, farmers = [], onSaved, openHisto
     drawing.current = false;
   };
 
-  const readPhoto = (file) => new Promise((resolve, reject) => {
-    const url = URL.createObjectURL(file);
-    const image = new Image();
-    image.onload = () => {
-      const max = 720;
-      const scale = Math.min(1, max / Math.max(image.width, image.height));
-      const canvas = document.createElement('canvas');
-      canvas.width = Math.max(1, Math.round(image.width * scale));
-      canvas.height = Math.max(1, Math.round(image.height * scale));
-      const context = canvas.getContext('2d');
-      context.fillStyle = '#ffffff';
-      context.fillRect(0, 0, canvas.width, canvas.height);
-      context.drawImage(image, 0, 0, canvas.width, canvas.height);
-      URL.revokeObjectURL(url);
-      resolve(canvas.toDataURL('image/jpeg', 0.72));
-    };
-    image.onerror = () => {
-      URL.revokeObjectURL(url);
-      reject(new Error('Could not read that photo.'));
-    };
-    image.src = url;
-  });
-
-  const onPhoto = async (event) => {
-    const file = event.target.files && event.target.files[0];
-    event.target.value = '';
-    if (!file) return;
-    try {
-      stopCamera();
-      setPhoto(await readPhoto(file));
-      setCameraNote('');
-    } catch (err) {
-      alert(err.message || 'Could not read that photo.');
-    }
-  };
-
-  const openCamera = async () => {
-    setCameraNote('');
-    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-      setCameraNote('This phone cannot open the camera here. Upload a photo instead.');
-      return;
-    }
-    stopCamera();
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        audio: false,
-        video: { facingMode: { ideal: 'environment' } },
-      });
-      streamRef.current = stream;
-      setCameraOn(true);
-    } catch (err) {
-      const blocked = err && (err.name === 'NotAllowedError' || err.name === 'PermissionDeniedError');
-      setCameraNote(blocked
-        ? 'Camera was blocked. Allow the camera once for this app, or upload a photo.'
-        : 'The camera did not open. Upload a photo instead.');
-    }
-  };
-
-  const takeCameraPhoto = () => {
-    const video = videoRef.current;
-    if (!video || !video.videoWidth) return;
-    const max = 720;
-    const scale = Math.min(1, max / Math.max(video.videoWidth, video.videoHeight));
-    const shot = document.createElement('canvas');
-    shot.width = Math.max(1, Math.round(video.videoWidth * scale));
-    shot.height = Math.max(1, Math.round(video.videoHeight * scale));
-    shot.getContext('2d').drawImage(video, 0, 0, shot.width, shot.height);
-    setPhoto(shot.toDataURL('image/jpeg', 0.72));
-    stopCamera();
-  };
-
-  const clearSign = () => {
-    const canvas = canvasRef.current;
-    const context = canvas.getContext('2d');
-    context.fillStyle = '#ffffff';
-    context.fillRect(0, 0, canvas.width, canvas.height);
-    setHasInk(false);
-  };
-
-  const save = async (event) => {
-    event.preventDefault();
-    if (!selected) {
-      alert('Choose the farmer who is signing.');
-      return;
-    }
+  const saveSignature = async () => {
+    if (!selected || saving) return;
     if (!hasInk) {
-      alert('The farmer needs to sign in the box.');
+      alert(`${selected.leader_name} needs to sign in the box.`);
       return;
     }
-    if (!photo) {
-      alert('Take a photo of the farmer.');
-      return;
+    setSaving(true);
+    try {
+      const existing = await db.contracts.filter((row) => String(row.cluster_id) === String(selected.id)).first();
+      const payload = {
+        client_uuid: existing?.client_uuid || makeUuid(),
+        farmer_code: `cluster-${selected.id}`,
+        cluster_id: selected.id,
+        company: selected.company,
+        cluster_name: selected.name,
+        leader_name: selected.leader_name,
+        city: selected.city || agent.city,
+        ward: selected.ward || '',
+        officer_name: agent.full_name || agent.username || '',
+        signed_at: new Date().toISOString(),
+        signature_jpeg: canvasRef.current.toDataURL('image/jpeg', 0.85),
+        syncStatus: 'pending',
+      };
+      if (existing) await db.contracts.update(existing.id, payload);
+      else await db.contracts.add(payload);
+      setSigning(false);
+      await loadLocal();
+      if (onSaved) await onSaved(`Contract signed by ${selected.leader_name}.`);
+    } finally {
+      setSaving(false);
     }
-    await db.contracts.add({
-      client_uuid: makeUuid(),
-      farmer_code: selected.farmer_code,
-      farmer_name: farmerName(selected),
-      national_id: selected.national_id || '',
-      cell_number: selected.cell_number || '',
-      province: selected.province || agent.province || '',
-      city: agent.city,
-      ward: selected.ward || '',
-      officer_name: agent.full_name || agent.username || '',
-      signed_at: new Date().toISOString(),
-      signature_jpeg: canvasRef.current.toDataURL('image/jpeg', 0.85),
-      photo_jpeg: photo,
-      syncStatus: 'pending',
-    });
-    stopCamera();
-    clearSign();
-    setPhoto('');
-    setFarmerCode('');
-    setPicked(null);
-    if (onSaved) await onSaved();
-    await loadHistory();
-    setViewMode('history');
   };
-
-  if (viewMode === 'history') {
-    const pageRows = pageOf(historyList, histPage);
-    return (
-      <div>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 12 }}>
-          <h2 className="page-title" style={{ margin: 0 }}>Signed contracts</h2>
-          <button type="button" className="btn-primary" style={{ width: 'auto', margin: 0, padding: '8px 12px' }} onClick={() => setViewMode('form')}>
-            + New contract
-          </button>
-        </div>
-        {historyList.length === 0 && <p>No contracts signed here yet.</p>}
-        {pageRows.map((row) => (
-          <div key={row.client_uuid} className="contract-history-row">
-            {row.photo_jpeg ? <img className="contract-thumb" src={row.photo_jpeg} alt="" /> : null}
-            <div>
-              <strong>{row.farmer_name}</strong>
-              <div>{row.farmer_code} · {String(row.signed_at || '').slice(0, 10)}</div>
-              <div>{row.syncStatus === 'synced' ? 'Sent to the office' : 'Waiting to sync'}</div>
-            </div>
-          </div>
-        ))}
-        <MobilePager page={histPage} total={historyList.length} onChange={setHistPage} />
-      </div>
-    );
-  }
 
   return (
-    <form onSubmit={save}>
-      <h2 className="page-title">Farmer contract</h2>
-      <FarmerCodeField
-        farmers={farmers}
-        city={agent.city}
-        value={farmerCode}
-        onChange={(code, farmer) => {
-          setFarmerCode(code);
-          setPicked(farmer || null);
-        }}
-      />
+    <div>
+      <h2 className="page-title">Group contract</h2>
+      <p className="code-hint">
+        Choose the cluster. The contract opens here for the cluster leader to read and sign. Farmers join it when they are registered in the cluster.
+      </p>
+      <div className="form-group">
+        <label>Company</label>
+        <select className="form-select" value={company} onChange={(e) => { setCompany(e.target.value); setWard(''); setClusterId(''); setPage(1); setSigning(false); }}>
+          <option value="">-- Select company --</option>
+          {companies.map((name) => <option key={name} value={name}>{name}</option>)}
+        </select>
+      </div>
+      <div className="form-group">
+        <label>Ward</label>
+        <select className="form-select" value={ward} onChange={(e) => { setWard(e.target.value); setClusterId(''); setPage(1); setSigning(false); }}>
+          <option value="">-- Select ward --</option>
+          {wardNames.map((name) => <option key={name} value={name}>{name}</option>)}
+        </select>
+      </div>
+      <div className="form-group">
+        <label>Cluster</label>
+        <select className="form-select" value={clusterId} onChange={(e) => { setClusterId(e.target.value); setPage(1); setSigning(false); }}>
+          <option value="">-- Select cluster --</option>
+          {choices.map((item) => <option key={item.id} value={item.id}>{item.ward ? `${item.ward} · ` : ''}{item.name}</option>)}
+        </select>
+      </div>
+      {localClusters.length === 0 && <p className="code-hint">Head office has not divided wards in {agent.city} into clusters yet.</p>}
       {selected && (
-        <p style={{ fontSize: 14, fontWeight: 700 }}>
-          {farmerName(selected)} · {selected.farmer_code}
-          {selected.national_id ? ` · ${selected.national_id}` : ''}
-        </p>
-      )}
-      <div className="contract-sheet">
-        {CONTRACT_LINES.map((line) => <p key={line}>{line}</p>)}
-      </div>
-      <div className="form-group">
-        <label>Farmer photo</label>
-        <p className="code-hint">Use the camera, or upload a photo you already have. The phone asks for the camera only the first time.</p>
-        <div className="photo-actions">
-          <button type="button" className="btn-primary" onClick={openCamera}>Use camera</button>
-          <button type="button" className="btn-blue" onClick={() => photoInputRef.current && photoInputRef.current.click()}>Upload photo</button>
+        <div className="contract-sheet">
+          <p><strong>{selected.company}</strong></p>
+          <p>{selected.ward}, {selected.city}</p>
+          <p>Cluster: {selected.name}</p>
+          <p>Held by cluster leader: {selected.leader_name}</p>
+          {GROUP_LINES.map((line) => <p key={line}>{line}</p>)}
+          <p>{members.length} farmer{members.length === 1 ? '' : 's'} on this contract.</p>
         </div>
-        <input ref={photoInputRef} type="file" accept="image/*" hidden onChange={onPhoto} />
-        {cameraNote && <p className="code-hint">{cameraNote}</p>}
-        {cameraOn && (
-          <div className="camera-box">
-            <video ref={videoRef} className="camera-preview" autoPlay playsInline muted />
-            <button type="button" className="btn-primary" onClick={takeCameraPhoto}>Take this photo</button>
-            <button type="button" className="btn-blue" onClick={stopCamera}>Close camera</button>
+      )}
+      {selected && signed?.signature_jpeg && !signing && (
+        <div className="form-group">
+          <label>Signed by {signed.leader_name || selected.leader_name}</label>
+          <img className="farmer-photo" src={signed.signature_jpeg} alt="Cluster leader signature" />
+          <p className="code-hint">{String(signed.signed_at || '').replace('T', ' ').slice(0, 16)}{signed.syncStatus === 'pending' ? ' · Waiting to reach the office' : ''}</p>
+          <button type="button" className="btn-blue" onClick={() => setSigning(true)}>Sign again</button>
+        </div>
+      )}
+      {selected && (!signed?.signature_jpeg || signing) && (
+        <div className="form-group">
+          <label>{selected.leader_name} signs here</label>
+          <canvas
+            ref={canvasRef}
+            className="sign-pad"
+            width={640}
+            height={180}
+            onMouseDown={startDraw}
+            onMouseMove={moveDraw}
+            onMouseUp={endDraw}
+            onMouseLeave={endDraw}
+            onTouchStart={startDraw}
+            onTouchMove={moveDraw}
+            onTouchEnd={endDraw}
+          />
+          <button type="button" className="btn-primary" disabled={saving} onClick={saveSignature}>
+            {saving ? 'Saving...' : 'Save leader signature'}
+          </button>
+        </div>
+      )}
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+        {pageRows.map((farmer) => (
+          <div key={farmer.farmer_code} style={{ background: 'white', border: '1px solid #e5e7eb', padding: 12 }}>
+            <strong>{farmerName(farmer)}</strong>
+            <div style={{ fontSize: 12 }}>{farmer.farmer_code} · {selected.company}</div>
           </div>
-        )}
-        {photo && <img className="farmer-photo" src={photo} alt="Farmer" />}
+        ))}
+        {selected && members.length === 0 && <p className="code-hint">No farmers are registered in this cluster yet. They join this contract when they are registered.</p>}
       </div>
-      <div className="form-group">
-        <label>Farmer signature</label>
-        <canvas
-          ref={canvasRef}
-          className="sign-pad"
-          width={640}
-          height={180}
-          onMouseDown={startDraw}
-          onMouseMove={moveDraw}
-          onMouseUp={endDraw}
-          onMouseLeave={endDraw}
-          onTouchStart={startDraw}
-          onTouchMove={moveDraw}
-          onTouchEnd={endDraw}
-        />
-        <button type="button" onClick={clearSign} style={{ marginTop: 8, border: 'none', background: 'none', color: '#6e7330', fontWeight: 700, padding: 0, cursor: 'pointer' }}>Clear signature</button>
-      </div>
-      <button type="submit" className="btn-primary">Save signed contract</button>
-    </form>
+      <MobilePager page={page} total={members.length} onChange={setPage} />
+    </div>
   );
 }

@@ -1,60 +1,28 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import MobilePager, { pageOf } from './MobilePager';
-import { API_URL } from '../sync';
+import { mergeFarmers, sameDistrict, useRemoteFarmers } from '../farmerSearch';
 
 function farmerName(farmer) {
   return `${farmer.first_name || ''} ${farmer.surname || ''}`.trim();
 }
 
-function samePlace(a, b) {
-  return String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase();
-}
-
-export default function FarmerCodeField({ farmers, city, value, onChange, remoteSearch = false, district = '' }) {
+export default function FarmerCodeField({ farmers, city, value, onChange, remoteSearch = true, district = '' }) {
   const [query, setQuery] = useState('');
   const [page, setPage] = useState(1);
-  const [remote, setRemote] = useState([]);
   const [chosen, setChosen] = useState(null);
   const selected = farmers.find((farmer) => farmer.farmer_code === value)
     || (chosen && chosen.farmer_code === value ? chosen : null);
   const q = query.trim().toLowerCase();
-  useEffect(() => {
-    if (!remoteSearch || q.length < 2) {
-      setRemote([]);
-      return undefined;
-    }
-    let cancelled = false;
-    const timer = setTimeout(async () => {
-      try {
-        const params = new URLSearchParams({ q });
-        if (district) params.set('city', district);
-        const res = await fetch(`${API_URL}/api/farmers/search?${params.toString()}`);
-        if (!res.ok) return;
-        const rows = await res.json();
-        if (!cancelled) setRemote(Array.isArray(rows) ? rows : []);
-      } catch {
-        if (!cancelled) setRemote([]);
-      }
-    }, 250);
-    return () => {
-      cancelled = true;
-      clearTimeout(timer);
-    };
-  }, [q, remoteSearch, district]);
-  const allowed = (farmer) => !district || samePlace(farmer.city, district);
+  const remote = useRemoteFarmers(remoteSearch ? query : '', district);
+  const allowed = (farmer) => sameDistrict(farmer.city, district);
   const localMatches = q
     ? farmers.filter((farmer) => {
         if (!allowed(farmer)) return false;
-        const name = farmerName(farmer).toLowerCase();
-        const code = (farmer.farmer_code || '').toLowerCase();
-        return name.includes(q) || code.includes(q);
+        const hay = `${farmerName(farmer)} ${farmer.farmer_code || ''} ${farmer.national_id || ''} ${farmer.ward || ''}`.toLowerCase();
+        return q.split(/\s+/).filter(Boolean).every((word) => hay.includes(word));
       })
     : [];
-  const seen = new Set(localMatches.map((farmer) => farmer.farmer_code));
-  const matches = [
-    ...localMatches,
-    ...remote.filter((farmer) => farmer.farmer_code && !seen.has(farmer.farmer_code) && allowed(farmer)),
-  ];
+  const matches = mergeFarmers(localMatches, remote).filter(allowed);
   const pageRows = pageOf(matches, page);
 
   const pick = (farmer) => {

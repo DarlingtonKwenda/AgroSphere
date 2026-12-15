@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { db } from '../db';
+import { mergeFarmers, useRemoteFarmers } from '../farmerSearch';
 import { API_URL } from '../sync';
 import { makeUuid } from '../utils';
 import MobilePager, { pageOf } from '../components/MobilePager';
@@ -30,7 +31,7 @@ export default function TrainingScreen({ agent, farmers, trainings, onSaved, ope
 
     if (navigator.onLine) {
       try {
-        const res = await fetch(`${API_URL}/api/dashboard?city=${encodeURIComponent(agent.city)}`);
+        const res = await fetch(`${API_URL}/api/mobile-trainings?city=${encodeURIComponent(agent.city)}`);
         if (res.ok) {
           const json = await res.json();
           const remote = json.trainings || [];
@@ -56,17 +57,15 @@ export default function TrainingScreen({ agent, farmers, trainings, onSaved, ope
   }, [agent.city]);
 
   const activeTraining = trainings.find((t) => t.title === topic);
-  const wardOptions = [...new Set(farmers.map((f) => f.ward).filter(Boolean))];
+  const remoteFarmers = useRemoteFarmers(searchText);
+  const farmerPool = mergeFarmers(farmers, remoteFarmers);
+  const wardOptions = [...new Set(farmerPool.map((f) => f.ward).filter(Boolean))];
 
-  const filteredFarmers = farmers.filter((f) => {
+  const filteredFarmers = farmerPool.filter((f) => {
     const matchesWard = wardFilter === 'ALL' || f.ward === wardFilter;
     const q = searchText.trim().toLowerCase();
-    const matchesSearch =
-      !q ||
-      (f.farmer_code || '').toLowerCase().includes(q) ||
-      (f.first_name || '').toLowerCase().includes(q) ||
-      (f.surname || '').toLowerCase().includes(q) ||
-      (f.national_id || '').toLowerCase().includes(q);
+    const hay = `${f.first_name || ''} ${f.surname || ''} ${f.farmer_code || ''} ${f.national_id || ''} ${f.ward || ''}`.toLowerCase();
+    const matchesSearch = !q || q.split(/\s+/).filter(Boolean).every((word) => hay.includes(word));
     return matchesWard && matchesSearch;
   });
 
@@ -105,7 +104,7 @@ export default function TrainingScreen({ agent, farmers, trainings, onSaved, ope
     }
 
     for (const code of allCodes) {
-      const farmer = farmers.find((row) => row.farmer_code === code);
+      const farmer = farmerPool.find((row) => row.farmer_code === code);
       const farmerName = farmer ? `${farmer.first_name || ''} ${farmer.surname || ''}`.trim() : '';
       await db.trainings.add({
         client_uuid: makeUuid(),
@@ -217,7 +216,7 @@ export default function TrainingScreen({ agent, farmers, trainings, onSaved, ope
           <div style={{ fontSize: 12, fontWeight: 700, color: '#3e4216', marginBottom: 6 }}>SELECTED FARMERS ({selectedCodes.length})</div>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
             {selectedCodes.map((code) => {
-              const f = farmers.find((x) => x.farmer_code === code);
+              const f = farmerPool.find((x) => x.farmer_code === code);
               return (
                 <span key={code} style={{ background: 'white', border: '1px solid #6e7330', color: '#14110e', padding: '3px 8px', borderRadius: 0, fontSize: 12, fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: 5 }}>
                   {f ? `${f.first_name} (${code})` : code}

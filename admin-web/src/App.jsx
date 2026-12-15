@@ -42,10 +42,29 @@ import {
   MappingTable,
   TrainingTable,
   FieldActivitiesTable,
-  ContractsTable,
+  ClusterContracts,
   SurveysTable,
   ProcessingTable,
 } from './components/DataTables';
+
+function searchText(value, seen = new Set()) {
+  if (value == null) return '';
+  if (value instanceof Date) return value.toISOString();
+  if (typeof value === 'object') {
+    if (seen.has(value)) return '';
+    seen.add(value);
+    if (Array.isArray(value)) return value.map((item) => searchText(item, seen)).join(' ');
+    const named = `${value.first_name || ''} ${value.surname || ''}`.trim();
+    return `${named} ${Object.values(value).map((item) => searchText(item, seen)).join(' ')}`;
+  }
+  return String(value);
+}
+
+function recordMatchesSearch(row, query) {
+  if (!query) return true;
+  const text = searchText(row).toLowerCase();
+  return query.split(/\s+/).filter(Boolean).every((word) => text.includes(word));
+}
 
 function workingCityOf(user) {
   if (!user) return '';
@@ -82,6 +101,7 @@ export default function App() {
   const [search, setSearch] = useState('');
   const [selectedCity, setSelectedCity] = useState('');
   const [selectedProduct, setSelectedProduct] = useState('ALL');
+  const [selectedCompany, setSelectedCompany] = useState('ALL');
   const [rangeMode, setRangeMode] = useState('all');
   const [fromDate, setFromDate] = useState(() => {
     const start = new Date();
@@ -130,6 +150,7 @@ export default function App() {
     trainings: [],
     surveyTemplates: [],
     certifications: [],
+    clusters: [],
     agents: [],
     appReleases: [],
   });
@@ -176,6 +197,7 @@ export default function App() {
         trainings: json.trainings || [],
         surveyTemplates: json.surveyTemplates || [],
         certifications: json.certifications || [],
+        clusters: json.clusters || [],
         agents: json.agents || [],
         appReleases: json.appReleases || [],
       });
@@ -228,8 +250,8 @@ export default function App() {
     setTab('overview');
   };
 
-  const q = search.toLowerCase();
-  const match = (obj) => JSON.stringify(obj).toLowerCase().includes(q);
+  const q = search.trim().toLowerCase();
+  const match = (obj) => recordMatchesSearch(obj, q);
   const cropOf = (row) => String(row?.produce_name || row?.crop_name || row?.crop || row?.raw_crop || row?.processed_product || '').trim();
   const sameProduct = (row) => selectedProduct === 'ALL' || cropOf(row).toLowerCase() === selectedProduct.toLowerCase();
   const productNames = [...new Set([
@@ -244,24 +266,47 @@ export default function App() {
     ? rows
     : rows.filter((row) => sameProduct(row) || (row.farmer_code && cropFarmers.has(row.farmer_code))));
   const byDate = (rows, pickDate) => filterByDateRange(rows, pickDate, rangeMode, fromDate, toDate);
+  const companyOf = (farmer) => (Array.isArray(farmer?.memberships) ? farmer.memberships : []).map((item) => item.company);
+  const companyFarmers = new Set(
+    (data.farmers || [])
+      .filter((farmer) => selectedCompany === 'ALL' || companyOf(farmer).includes(selectedCompany))
+      .map((farmer) => farmer.farmer_code)
+      .filter(Boolean)
+  );
+  const productOwners = new Map();
+  (config.products || []).forEach((item) => {
+    const key = String(item.name || '').trim().toLowerCase();
+    if (!key || !item.company) return;
+    const owners = productOwners.get(key) || new Set();
+    owners.add(item.company);
+    productOwners.set(key, owners);
+  });
+  const inCompany = (row) => {
+    if (selectedCompany === 'ALL') return true;
+    const crop = cropOf(row).toLowerCase();
+    const owners = crop ? productOwners.get(crop) : null;
+    if (owners && owners.size) return owners.has(selectedCompany);
+    if (companyOf(row).includes(selectedCompany)) return true;
+    return Boolean(row?.farmer_code && companyFarmers.has(row.farmer_code));
+  };
   const scoped = {
     ...data,
-    farmers: byDate(data.farmers || [], (row) => row.created_at),
-    purchases: byDate(scopedPurchases, (row) => row.purchased_at || row.created_at),
-    bags: byDate((data.bags || []).filter(sameProduct), (row) => row.created_at),
-    inputSupplies: byDate(linkedToCrop(data.inputSupplies || []), (row) => row.supplied_at || row.created_at),
-    mappings: byDate(linkedToCrop(data.mappings || []), (row) => row.created_at),
-    trainings: byDate(linkedToCrop(data.trainings || []), (row) => row.training_date || row.created_at),
-    fieldActivities: byDate(linkedToCrop(data.fieldActivities || []), (row) => row.activity_date || row.created_at),
-    contracts: byDate(linkedToCrop(data.contracts || []), (row) => row.signed_at || row.created_at),
-    surveys: byDate(linkedToCrop(data.surveys || []), (row) => row.created_at),
-    processing: byDate((data.processing || []).filter(sameProduct), (row) => row.worked_on || row.created_at),
-    processingSteps: byDate((data.processingSteps || []).filter(sameProduct), (row) => row.worked_on || row.created_at),
-    loadings: byDate((data.loadings || []).filter(sameProduct), (row) => row.loaded_at || row.created_at),
-    offloads: byDate((data.offloads || []).filter(sameProduct), (row) => row.created_at),
-    cleanings: byDate((data.cleanings || []).filter(sameProduct), (row) => row.cleaned_at || row.created_at),
-    extractions: byDate((data.extractions || []).filter(sameProduct), (row) => row.processed_at || row.created_at),
-    dispatches: byDate((data.dispatches || []).filter(sameProduct), (row) => row.dispatched_at || row.created_at),
+    farmers: (data.farmers || []).filter(inCompany),
+    purchases: byDate(scopedPurchases, (row) => row.purchased_at || row.created_at).filter(inCompany),
+    bags: byDate((data.bags || []).filter(sameProduct), (row) => row.created_at).filter(inCompany),
+    inputSupplies: byDate(linkedToCrop(data.inputSupplies || []), (row) => row.supplied_at || row.created_at).filter(inCompany),
+    mappings: byDate(linkedToCrop(data.mappings || []), (row) => row.created_at).filter(inCompany),
+    trainings: byDate(linkedToCrop(data.trainings || []), (row) => row.training_date || row.created_at).filter(inCompany),
+    fieldActivities: byDate(linkedToCrop(data.fieldActivities || []), (row) => row.activity_date || row.created_at).filter(inCompany),
+    contracts: byDate(linkedToCrop(data.contracts || []), (row) => row.signed_at || row.created_at).filter(inCompany),
+    surveys: byDate(linkedToCrop(data.surveys || []), (row) => row.created_at).filter(inCompany),
+    processing: byDate((data.processing || []).filter(sameProduct), (row) => row.worked_on || row.created_at).filter(inCompany),
+    processingSteps: byDate((data.processingSteps || []).filter(sameProduct), (row) => row.worked_on || row.created_at).filter(inCompany),
+    loadings: byDate((data.loadings || []).filter(sameProduct), (row) => row.loaded_at || row.created_at).filter(inCompany),
+    offloads: byDate((data.offloads || []).filter(sameProduct), (row) => row.created_at).filter(inCompany),
+    cleanings: byDate((data.cleanings || []).filter(sameProduct), (row) => row.cleaned_at || row.created_at).filter(inCompany),
+    extractions: byDate((data.extractions || []).filter(sameProduct), (row) => row.processed_at || row.created_at).filter(inCompany),
+    dispatches: byDate((data.dispatches || []).filter(sameProduct), (row) => row.dispatched_at || row.created_at).filter(inCompany),
     cashPurchases: data.purchases || [],
   };
   scoped.analytics = {
@@ -283,7 +328,6 @@ export default function App() {
   const mappingsFiltered = scoped.mappings.filter(match);
   const trainingsFiltered = scoped.trainings.filter(match);
   const activitiesFiltered = scoped.fieldActivities.filter(match);
-  const contractsFiltered = (scoped.contracts || []).filter(match);
   const surveysFiltered = (scoped.surveys || []).filter(match);
   const processingFiltered = (scoped.processingSteps || []).filter(match);
 
@@ -376,6 +420,7 @@ export default function App() {
                     ['products', 'Crop prices', DollarSign],
                     ['inputs', 'Input list', Sprout],
                     ['wards', 'Locations', MapPin],
+                    ['clusters', 'Clusters', Users],
                     ['training', 'Training files', GraduationCap],
                     ['surveys', 'Surveys', ListChecks],
                     ['certifications', 'Certifications', Award],
@@ -414,7 +459,7 @@ export default function App() {
           <div>
             <h2>Operations</h2>
             <p className="topbar-sub">
-              {selectedCity === 'ALL' ? 'All districts' : selectedCity} · {selectedProduct === 'ALL' ? 'All crops' : selectedProduct} · {rangeLabel}
+              {selectedCompany === 'ALL' ? 'All companies' : selectedCompany} · {selectedCity === 'ALL' ? 'All districts' : selectedCity} · {selectedProduct === 'ALL' ? 'All crops' : selectedProduct} · {rangeLabel}
             </p>
           </div>
 
@@ -429,6 +474,18 @@ export default function App() {
               {districtOptions.map((c) => (
                 <option key={c} value={c}>{c}</option>
               ))}
+            </select>
+
+            <select
+              className="city-select"
+              value={selectedCompany}
+              onChange={(e) => setSelectedCompany(e.target.value)}
+              aria-label="Company"
+            >
+              <option value="ALL">All companies</option>
+              <option value="Organic Africa">Organic Africa</option>
+              <option value="B'Ayoba">{"B'Ayoba"}</option>
+              <option value="KaZa">KaZa</option>
             </select>
 
             <select
@@ -560,10 +617,14 @@ export default function App() {
           </>
         )}
         {tab === 'contracts' && (
-          <>
-            <ModuleUpload onClick={() => openUpload('contracts')} />
-            <ContractsTable contracts={contractsFiltered} search={search} city={selectedCity} />
-          </>
+          <ClusterContracts
+            clusters={config.clusters || []}
+            farmers={scoped.farmers || []}
+            signedContracts={data.clusterContracts || []}
+            search={search}
+            city={selectedCity}
+            company={selectedCompany}
+          />
         )}
         {tab === 'surveys' && (
           <>

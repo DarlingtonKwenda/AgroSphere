@@ -15,6 +15,7 @@ import {
   Package,
   Download,
   Sprout,
+  Users,
 } from 'lucide-react';
 import { API_URL } from '../config';
 import { api } from '../api';
@@ -34,6 +35,7 @@ export default function HQSetupConsole({
   const trainings = Array.isArray(config?.trainings) ? config.trainings : [];
   const surveyTemplates = Array.isArray(config?.surveyTemplates) ? config.surveyTemplates : [];
   const certifications = Array.isArray(config?.certifications) ? config.certifications : [];
+  const clusters = Array.isArray(config?.clusters) ? config.clusters : [];
   const agents = Array.isArray(config?.agents) ? config.agents : [];
   const appReleases = Array.isArray(config?.appReleases) ? config.appReleases : [];
   const productPage = usePagedRows(products, 'products');
@@ -64,6 +66,7 @@ export default function HQSetupConsole({
   const [uploadingTrain, setUploadingTrain] = useState(false);
 
   const [certName, setCertName] = useState('');
+  const [clusterForm, setClusterForm] = useState({ company: 'Organic Africa', city: '', ward: '', name: '', leader_name: '' });
   const [surveyTitle, setSurveyTitle] = useState('');
   const [surveyQuestions, setSurveyQuestions] = useState('');
   const [agentForm, setAgentForm] = useState({ full_name: '', password: '', city: '' });
@@ -311,8 +314,29 @@ export default function HQSetupConsole({
     }
   };
 
+  const addCluster = async (event) => {
+    event.preventDefault();
+    const res = await api('/api/admin/clusters', {
+      method: 'POST',
+      body: JSON.stringify(clusterForm),
+    });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      alert(json.error || 'Could not save that cluster.');
+      return;
+    }
+    setClusterForm({ company: clusterForm.company, city: clusterForm.city, ward: clusterForm.ward, name: '', leader_name: '' });
+    showSuccess('Cluster saved.');
+    onUpdated();
+  };
+
   const delItem = async (path) => {
-    await api(path, { method: 'DELETE' });
+    const res = await api(path, { method: 'DELETE' });
+    if (!res.ok) {
+      const json = await res.json().catch(() => ({}));
+      alert(json.error || 'That could not be removed.');
+      return;
+    }
     onUpdated();
   };
 
@@ -322,6 +346,7 @@ export default function HQSetupConsole({
     { id: 'products', title: 'Crop prices', desc: 'Crops and the price per kilogram', count: products.length, icon: DollarSign, bg: '#e8ead4', color: '#3e4216' },
     { id: 'inputs', title: 'Input list', desc: 'Seed, compost, and tools that can be given out', count: inputCatalog.length, icon: Sprout, bg: '#6e7330', color: '#f5f6f0' },
     { id: 'wards', title: 'Locations', desc: 'Provinces, districts, and wards', count: locations.length, icon: MapPin, bg: '#ffffff', color: '#14110e' },
+    { id: 'clusters', title: 'Clusters', desc: 'Groups inside a ward, each with a leader', count: clusters.length, icon: Users, bg: '#f8ecd4', color: '#8a4e12' },
     { id: 'training', title: 'Training files', desc: 'Notes, documents, and videos for lessons', count: trainings.length, icon: GraduationCap, bg: '#f5f6f0', color: '#6e7330' },
     { id: 'surveys', title: 'Surveys', desc: 'Questions the phone asks a farmer', count: surveyTemplates.length, icon: ListChecks, bg: '#e8ead4', color: '#3e4216' },
     { id: 'certifications', title: 'Certifications', desc: 'Training certificates a farmer can select', count: certifications.length, icon: Award, bg: '#f8ecd4', color: '#8a4e12' },
@@ -620,6 +645,54 @@ export default function HQSetupConsole({
             </table>
           </div>
           <ListPager state={surveyPage} />
+        </div>
+      )}
+
+      {section === 'clusters' && (
+        <div className="card">
+          <h3>Clusters</h3>
+          <p style={{ fontSize: 13, color: '#4b5563', marginBottom: 12 }}>
+            A cluster is a group of farmers inside one ward. For example, Ward 1 in Kadoma can be split into several clusters, and each cluster has its own leader. The phone only shows the clusters for the ward being registered.
+          </p>
+          <form className="inline-form" onSubmit={addCluster}>
+            <select className="inline-input" value={clusterForm.company} onChange={(e) => setClusterForm({ ...clusterForm, company: e.target.value })}>
+              <option>Organic Africa</option>
+              <option>{"B'Ayoba"}</option>
+              <option>KaZa</option>
+            </select>
+            <select className="inline-input" value={clusterForm.city} onChange={(e) => setClusterForm({ ...clusterForm, city: e.target.value, ward: '' })}>
+              <option value="">District</option>
+              {[...new Set(locations.map((row) => row.city).filter(Boolean))].sort((a, b) => a.localeCompare(b)).map((city) => (
+                <option key={city} value={city}>{city}</option>
+              ))}
+            </select>
+            <select className="inline-input" value={clusterForm.ward} onChange={(e) => setClusterForm({ ...clusterForm, ward: e.target.value })}>
+              <option value="">Ward</option>
+              {[...new Set(locations.filter((row) => row.city === clusterForm.city).map((row) => row.ward).filter(Boolean))].sort((a, b) => a.localeCompare(b, undefined, { numeric: true })).map((ward) => (
+                <option key={ward} value={ward}>{ward}</option>
+              ))}
+            </select>
+            <input className="inline-input" placeholder="Cluster name" value={clusterForm.name} onChange={(e) => setClusterForm({ ...clusterForm, name: e.target.value })} />
+            <input className="inline-input" placeholder="Cluster leader" value={clusterForm.leader_name} onChange={(e) => setClusterForm({ ...clusterForm, leader_name: e.target.value })} />
+            <button className="btn-sm-green" type="submit">Save cluster</button>
+          </form>
+          <div className="table-wrap">
+            <table>
+              <thead><tr><th>Company</th><th>District</th><th>Ward</th><th>Cluster</th><th>Leader</th><th style={{ width: 70 }}></th></tr></thead>
+              <tbody>
+                {clusters.map((row) => (
+                  <tr key={row.id}>
+                    <td>{row.company}</td>
+                    <td>{row.city}</td>
+                    <td>{row.ward}</td>
+                    <td><strong>{row.name}</strong></td>
+                    <td>{row.leader_name}</td>
+                    <td><button className="btn-del" type="button" onClick={() => delItem(`/api/admin/clusters/${row.id}`)}><Trash2 size={14} /></button></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
 

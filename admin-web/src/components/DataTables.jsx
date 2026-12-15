@@ -46,7 +46,7 @@ export function FarmersTable({ farmers, farmerTotals, search = '', city = '' }) 
         <table>
           <thead>
             <tr>
-              <th>Registered</th><th>Farmer / Grower Code</th><th>Full Name</th><th>Gender</th><th>Marital</th>
+              <th>Registered</th><th>Farmer / Grower Code</th><th>Full Name</th><th>Companies</th><th>Gender</th><th>Marital</th>
               <th>Date of birth</th><th>National ID</th><th>Type</th><th>Certifications</th><th>Cell</th><th>Ha</th><th>City &amp; Ward</th><th>Bank Details</th><th>Total Sold</th>
             </tr>
           </thead>
@@ -58,6 +58,7 @@ export function FarmersTable({ farmers, farmerTotals, search = '', city = '' }) 
                   <td>{getRecordDateStr(f.created_at) || '-'}</td>
                   <td><span className="code-pill">{f.farmer_code}</span></td>
                   <td><strong>{f.first_name} {f.surname}</strong></td>
+                  <td style={{ fontSize: 12 }}>{(Array.isArray(f.memberships) ? f.memberships : []).map((item) => [item.company, item.ward, item.cluster_name ? `${item.cluster_name} (${item.leader_name})` : ''].filter(Boolean).join(' · ')).join('; ') || '-'}</td>
                   <td>{f.gender || 'Male'}</td>
                   <td>{f.marital_status || 'Single'}</td>
                   <td>{showBirthDate(f.date_of_birth)}</td>
@@ -124,19 +125,14 @@ export function BuyingTable({ purchases, bags = [], onRefresh, search = '', city
   const grandUsd = wardRows.reduce((s, w) => s + w.usd, 0);
 
   const q = traceQuery.trim().toLowerCase();
+  const words = q.split(/\s+/).filter(Boolean);
+  const matchesWords = (...parts) => words.every((word) => parts.join(' ').toLowerCase().includes(word));
   const matchedBags = q
-    ? bags.filter((b) =>
-        (b.bag_code || '').toLowerCase().includes(q) ||
-        (b.farmer_code || '').toLowerCase().includes(q) ||
-        (`${b.first_name || ''} ${b.surname || ''}`).toLowerCase().includes(q)
-      )
+    ? bags.filter((b) => matchesWords(b.bag_code, b.farmer_code, b.first_name, b.surname))
     : [];
 
   const matchedPurchases = q
-    ? purchases.filter((p) =>
-        (p.farmer_code || '').toLowerCase().includes(q) ||
-        (`${p.first_name || ''} ${p.surname || ''}`).toLowerCase().includes(q)
-      )
+    ? purchases.filter((p) => matchesWords(p.farmer_code, p.first_name, p.surname))
     : [];
   const buyingKey = `${city}|${search}|${cropFilter}|${wardFilter}`;
   const wardPage = usePagedRows(wardRows, buyingKey);
@@ -783,6 +779,134 @@ export function SurveysTable({ surveys, templates = [], search = '', city = '' }
       <ListPager state={page} />
     </div>
     </>
+  );
+}
+
+const GROUP_LINES = [
+  'This contract is between the company named below and the farmers registered in this cluster.',
+  'The contract stays with the cluster leader. The leader signs for the group.',
+  'A farmer joins this contract by being registered in the cluster.',
+];
+
+export function ClusterContracts({ clusters = [], farmers = [], signedContracts = [], search = '', city = 'ALL', company = 'ALL' }) {
+  const q = search.trim().toLowerCase();
+  const rows = clusters.filter((cluster) => {
+    if (company !== 'ALL' && cluster.company !== company) return false;
+    if (city !== 'ALL' && String(cluster.city || '').trim().toLowerCase() !== String(city || '').trim().toLowerCase()) return false;
+    const members = farmers.filter((farmer) => (Array.isArray(farmer.memberships) ? farmer.memberships : []).some((item) => (
+      item.company === cluster.company
+      && (String(item.cluster_id) === String(cluster.id) || (item.cluster_name === cluster.name && String(item.ward || '').trim().toLowerCase() === String(cluster.ward || '').trim().toLowerCase()))
+    )));
+    if (!q) return true;
+    const hay = `${cluster.company} ${cluster.city} ${cluster.ward} ${cluster.name} ${cluster.leader_name} ${members.map((farmer) => `${farmer.first_name} ${farmer.surname} ${farmer.farmer_code}`).join(' ')}`.toLowerCase();
+    return q.split(/\s+/).filter(Boolean).every((word) => hay.includes(word));
+  }).map((cluster) => ({
+    ...cluster,
+    members: farmers.filter((farmer) => (Array.isArray(farmer.memberships) ? farmer.memberships : []).some((item) => (
+      item.company === cluster.company
+      && (String(item.cluster_id) === String(cluster.id) || (item.cluster_name === cluster.name && String(item.ward || '').trim().toLowerCase() === String(cluster.ward || '').trim().toLowerCase()))
+    ))),
+  }));
+  const page = usePagedRows(rows, `${city}|${company}|${search}`);
+  const [busy, setBusy] = useState('');
+  const [error, setError] = useState('');
+  const [signatureUrl, setSignatureUrl] = useState('');
+
+  const openSignature = async (signed) => {
+    setBusy(signed.client_uuid);
+    setError('');
+    try {
+      const res = await api(`/api/admin/cluster-contracts/${encodeURIComponent(signed.client_uuid)}/signature`);
+      if (!res.ok) {
+        const json = await res.json().catch(() => ({}));
+        throw new Error(json.error || 'Could not open that signature.');
+      }
+      const blob = await res.blob();
+      if (signatureUrl) URL.revokeObjectURL(signatureUrl);
+      setSignatureUrl(URL.createObjectURL(blob));
+    } catch (err) {
+      setError(err.message || 'Could not open that signature.');
+    } finally {
+      setBusy('');
+    }
+  };
+
+  const downloadCopy = async (signed, cluster) => {
+    setBusy(`pdf-${signed.client_uuid}`);
+    setError('');
+    try {
+      const res = await api(`/api/admin/cluster-contracts/${encodeURIComponent(signed.client_uuid)}/pdf`);
+      if (!res.ok) {
+        const json = await res.json().catch(() => ({}));
+        throw new Error(json.error || 'Could not download that contract.');
+      }
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `Cluster_contract_${cluster.name || 'cluster'}.pdf`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      setError(err.message || 'Could not download that contract.');
+    } finally {
+      setBusy('');
+    }
+  };
+
+  return (
+    <div className="card">
+      <h3>Cluster contracts</h3>
+      <p style={{ fontSize: 13, color: '#4b5563' }}>
+        Each cluster has one contract. The cluster leader signs it on the phone, and the copy appears here.
+      </p>
+      {error && <p style={{ color: '#8a4e12', fontWeight: 700 }}>{error}</p>}
+      {page.pageRows.map((cluster) => {
+        const signed = signedContracts.find((item) => String(item.cluster_id) === String(cluster.id));
+        return (
+          <article key={cluster.id} style={{ borderTop: '1px solid #e5e7eb', padding: '12px 0' }}>
+            <strong>{cluster.name}</strong>
+            <p style={{ margin: '4px 0' }}>{cluster.company} · {cluster.city} · {cluster.ward}</p>
+            <p style={{ margin: '4px 0', fontWeight: 700 }}>Held by {cluster.leader_name} · {cluster.members.length} farmer{cluster.members.length === 1 ? '' : 's'}</p>
+            {GROUP_LINES.map((line) => <p key={line} style={{ margin: '2px 0', fontSize: 13 }}>{line}</p>)}
+            {signed ? (
+              <p style={{ margin: '8px 0', fontWeight: 700 }}>
+                Signed by {signed.leader_name} · {String(signed.signed_at || '').replace('T', ' ').slice(0, 16)}
+              </p>
+            ) : (
+              <p style={{ margin: '8px 0', color: '#8a4e12' }}>Not signed yet. The cluster leader signs this on the phone.</p>
+            )}
+            {signed?.client_uuid && (
+              <div style={{ display: 'flex', gap: 8, marginBottom: 8 }}>
+                <button type="button" className="btn-sm-green" disabled={busy === signed.client_uuid} onClick={() => openSignature(signed)}>
+                  {busy === signed.client_uuid ? 'Opening…' : 'View signature'}
+                </button>
+                <button type="button" className="btn-sm-green" disabled={busy === `pdf-${signed.client_uuid}`} onClick={() => downloadCopy(signed, cluster)}>
+                  {busy === `pdf-${signed.client_uuid}` ? 'Preparing…' : 'Download copy'}
+                </button>
+              </div>
+            )}
+            {cluster.members.map((farmer) => (
+              <div key={farmer.farmer_code} style={{ fontSize: 13 }}>{farmer.farmer_code} · {farmer.first_name} {farmer.surname}</div>
+            ))}
+            {cluster.members.length === 0 && <div style={{ fontSize: 13, color: '#6b7280' }}>No farmers registered in this cluster yet.</div>}
+          </article>
+        );
+      })}
+      {rows.length === 0 && <p>No cluster contracts match this view. Add clusters under HQ, then register farmers into them.</p>}
+      <ListPager state={page} />
+      {signatureUrl && (
+        <div
+          role="presentation"
+          onClick={() => { URL.revokeObjectURL(signatureUrl); setSignatureUrl(''); }}
+          style={{ position: 'fixed', inset: 0, background: 'rgba(20,17,14,0.72)', zIndex: 80, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 24 }}
+        >
+          <img src={signatureUrl} alt="Cluster leader signature" style={{ maxWidth: 'min(640px, 90vw)', background: '#fff', border: '2px solid #14110e' }} />
+        </div>
+      )}
+    </div>
   );
 }
 

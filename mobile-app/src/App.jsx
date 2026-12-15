@@ -116,20 +116,37 @@ export default function App() {
   const refreshLocalState = async (activeSession = session) => {
     if (!activeSession) return;
     const city = activeSession.agent.city;
+    const online = (typeof navigator === 'undefined' || navigator.onLine) && !simulatedOffline;
 
-    const count = await getPendingCount();
+    let count = 0;
+    try {
+      count = await getPendingCount();
+    } catch {
+      count = 0;
+    }
     setPendingCount(count);
 
-    const localCityFarmers = await db.farmers.where('city').equals(city).toArray();
-    const localPurchases = await db.purchases.where('city').equals(city).toArray();
-    if (networkOnline && !simulatedOffline) {
-      const named = await rememberTrainingNames();
-      if (named > 0) await syncPendingData();
+    let localCityFarmers = [];
+    let localPurchases = [];
+    try {
+      localCityFarmers = await db.farmers.where('city').equals(city).toArray();
+      localPurchases = await db.purchases.where('city').equals(city).toArray();
+    } catch {
+      localCityFarmers = [];
+      localPurchases = [];
+    }
+    if (online) {
+      try {
+        const named = await rememberTrainingNames();
+        if (named > 0) await syncPendingData();
+      } catch {
+        // A local name update must not block the office lists.
+      }
     }
     let updatedSession = activeSession;
     let serverFarmers = null;
 
-    if (networkOnline && !simulatedOffline) {
+    if (online) {
       try {
         const res = await fetch(`${API_URL}/api/mobile-config?city=${encodeURIComponent(city)}`);
         if (res.ok) {
@@ -146,6 +163,8 @@ export default function App() {
             trainings: cfg.trainings || [],
             surveyTemplates: cfg.surveyTemplates || [],
             certifications: cfg.certifications || [],
+            clusters: cfg.clusters || [],
+            clusterContracts: cfg.clusterContracts || [],
             remoteFarmers: cfg.farmers || [],
             remoteBags: cfg.bags || [],
             remotePurchases: cfg.purchases || [],
@@ -183,8 +202,11 @@ export default function App() {
       }
     }
     for (const remoteF of remote) {
-      if (!mergedFarmers.some((f) => f.farmer_code === remoteF.farmer_code)) {
+      const already = mergedFarmers.find((f) => f.farmer_code === remoteF.farmer_code);
+      if (!already) {
         mergedFarmers.push(remoteF);
+      } else if ((!already.memberships || !already.memberships.length) && remoteF.memberships?.length) {
+        already.memberships = remoteF.memberships;
       }
     }
     setFarmersList(mergedFarmers);
@@ -288,6 +310,8 @@ export default function App() {
       trainings: loginData.config.trainings || [],
       surveyTemplates: loginData.config.surveyTemplates || [],
       certifications: loginData.config.certifications || [],
+      clusters: loginData.config.clusters || [],
+      clusterContracts: loginData.config.clusterContracts || [],
       remoteFarmers: loginData.config.farmers || [],
       remoteBags: loginData.config.bags || [],
       remotePurchases: loginData.config.purchases || [],
@@ -351,6 +375,8 @@ export default function App() {
     trainings,
     surveyTemplates,
     certifications,
+    clusters,
+    clusterContracts,
   } = session;
   const atFinalHub = isFinalHubName(agent.city);
 
@@ -498,6 +524,7 @@ export default function App() {
             wards={wards}
             farmers={farmersList}
             certifications={certifications || []}
+            clusters={clusters || []}
             onSaved={handleAfterSave}
             onGoHome={() => navigate('home')}
             openHistory={entryMode === 'history'}
@@ -548,6 +575,8 @@ export default function App() {
           <ContractScreen
             agent={agent}
             farmers={farmersList}
+            clusters={clusters || []}
+            clusterContracts={clusterContracts || []}
             onSaved={handleAfterSave}
             openHistory={entryMode === 'history'}
           />

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Pencil, ArrowLeft } from 'lucide-react';
 import { db } from '../db';
+import { mergeFarmers, sameDistrict, useRemoteFarmers } from '../farmerSearch';
 import { makeUuid, districtLetters } from '../utils';
 import MobilePager, { pageOf } from '../components/MobilePager';
 
@@ -43,12 +44,74 @@ function TypeAndCerts({ farmerType, onType, selected, onToggle, certifications }
   );
 }
 
-export default function RegistrationScreen({ agent, wards, farmers = [], certifications = [], onSaved, onGoHome, openHistory = false }) {
+const COMPANIES = ['Organic Africa', "B'Ayoba", 'KaZa'];
+
+function membershipsOf(farmer) {
+  return Array.isArray(farmer?.memberships) ? farmer.memberships : [];
+}
+
+function companyLabel(farmer) {
+  const lines = membershipsOf(farmer).map((item) => [item.company, item.ward, item.cluster_name].filter(Boolean).join(' · '));
+  return lines.length ? lines.join('; ') : 'No company yet';
+}
+
+function sameText(a, b) {
+  return String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase();
+}
+
+function clustersInWard(clusters, company, city, ward) {
+  return clusters.filter((item) => item.company === company && sameDistrict(item.city, city) && sameText(item.ward, ward));
+}
+
+function CompanyClusterFields({ company, clusterId, clusters, city, ward, held = [], onCompany, onCluster }) {
+  const choices = clustersInWard(clusters, company, city, ward);
+  const selected = choices.find((item) => String(item.id) === String(clusterId));
+  return (
+    <>
+      <div className="form-group">
+        <label>Company</label>
+        <div className="pill-group">
+          {COMPANIES.map((name) => (
+            <button
+              type="button"
+              key={name}
+              className={`pill-option ${company === name ? 'active' : ''}`}
+              disabled={held.includes(name)}
+              onClick={() => { onCompany(name); onCluster(''); }}
+            >
+              {name}
+            </button>
+          ))}
+        </div>
+        <p className="code-hint">Choose one company now. Another company can be added later on the same farmer code.</p>
+      </div>
+      <div className="form-group">
+        <label>Cluster in {ward || 'this ward'}</label>
+        <select className="form-select" value={clusterId} onChange={(e) => onCluster(e.target.value)} disabled={!ward}>
+          <option value="">-- Select cluster --</option>
+          {choices.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+        </select>
+        {!ward && <p className="code-hint">Choose the ward first. A cluster is a group inside that ward.</p>}
+        {ward && choices.length === 0 && <p className="code-hint">Head office has not divided {ward} into {company} clusters yet.</p>}
+      </div>
+      <div className="form-group">
+        <label>Cluster leader</label>
+        <input className="form-input" value={selected?.leader_name || ''} disabled placeholder="Set by head office" />
+      </div>
+    </>
+  );
+}
+
+export default function RegistrationScreen({ agent, wards, farmers = [], certifications = [], clusters = [], onSaved, onGoHome, openHistory = false }) {
   const [viewMode, setViewMode] = useState(openHistory ? 'history' : 'form');
   const [search, setSearch] = useState('');
+  const remoteFarmers = useRemoteFarmers(search);
   const [histPage, setHistPage] = useState(1);
   const [editing, setEditing] = useState(null);
 
+  const [company, setCompany] = useState(COMPANIES[0]);
+  const [clusterId, setClusterId] = useState('');
+  const [joining, setJoining] = useState(null);
   const [codeRest, setCodeRest] = useState('');
   const [firstName, setFirstName] = useState('');
   const [surname, setSurname] = useState('');
@@ -87,6 +150,26 @@ export default function RegistrationScreen({ agent, wards, farmers = [], certifi
     };
   }, [viewMode, agent.city, farmers]);
 
+  const attachCompany = async (farmer, nextMemberships) => {
+    const code = farmer.farmer_code;
+    const local = await db.farmers.where('farmer_code').equals(code).first();
+    if (local) {
+      await db.farmers.update(local.id, { memberships: nextMemberships, syncStatus: 'pending' });
+      return;
+    }
+    const { id, syncStatus, saved_at, created_at, updated_at, ...rest } = farmer;
+    await db.farmers.add({
+      ...rest,
+      client_uuid: farmer.client_uuid || makeUuid(),
+      farmer_code: code,
+      city: farmer.city || agent.city,
+      province: farmer.province || agent.province,
+      memberships: nextMemberships,
+      syncStatus: 'pending',
+      saved_at: new Date().toISOString(),
+    });
+  };
+
   const handleSave = async (e) => {
     e.preventDefault();
     if (saving) return;
@@ -102,8 +185,43 @@ export default function RegistrationScreen({ agent, wards, farmers = [], certifi
       alert('Type the rest of the farmer code. The first two letters are the district.');
       return;
     }
-    if (farmers.some((row) => String(row.farmer_code || '').toUpperCase() === farmerCode)) {
-      alert('That farmer code is already used. Type a different ending.');
+    const selectedCluster = clustersInWard(clusters, company, agent.city, ward).find((item) => String(item.id) === String(clusterId));
+    if (!ward) {
+      alert('Choose the ward. Clusters are groups inside that ward.');
+      return;
+    }
+    if (!selectedCluster) {
+      alert('Choose the company and a cluster in this ward. The cluster leader comes from head office.');
+      return;
+    }
+    const membership = {
+      company,
+      cluster_id: selectedCluster.id,
+      cluster_name: selectedCluster.name,
+      leader_name: selectedCluster.leader_name,
+      city: selectedCluster.city,
+      ward: selectedCluster.ward,
+    };
+    const existing = farmers.find((row) => String(row.farmer_code || '').toUpperCase() === farmerCode);
+    if (existing) {
+      const held = membershipsOf(existing);
+      if (held.some((item) => item.company === company)) {
+        alert('This farmer is already registered with that company. Open the list and add a different company.');
+        return;
+      }
+      setSaving(true);
+      try {
+        const next = [...held, membership];
+        await attachCompany(existing, next);
+        setSavedFarmer({
+          farmerCode,
+          fullName: `${existing.first_name || firstName} ${existing.surname || surname}`.trim(),
+          companies: next.map((item) => item.company).join(' · '),
+        });
+        await onSaved(`${farmerCode} is now also with ${company}.`);
+      } finally {
+        setSaving(false);
+      }
       return;
     }
 
@@ -141,6 +259,7 @@ export default function RegistrationScreen({ agent, wards, farmers = [], certifi
         province: agent.province,
         farmer_type: farmerType,
         certifications: chosenCerts,
+        memberships: [membership],
         has_bank_details: hasBank,
         bank_name: hasBank ? bankName : '',
         account_number: hasBank ? accountNumber : '',
@@ -148,7 +267,7 @@ export default function RegistrationScreen({ agent, wards, farmers = [], certifi
         syncStatus: 'pending',
       });
 
-      setSavedFarmer({ farmerCode, fullName: `${firstName} ${surname}` });
+      setSavedFarmer({ farmerCode, fullName: `${firstName} ${surname}`, companies: company });
       setCodeRest('');
       setFirstName('');
       setSurname('');
@@ -158,6 +277,8 @@ export default function RegistrationScreen({ agent, wards, farmers = [], certifi
       setCellNumber('');
       setFarmerType('');
       setChosenCerts([]);
+      setCompany(COMPANIES[0]);
+      setClusterId('');
       setHasBank(false);
       setBankName('');
       setAccountNumber('');
@@ -237,6 +358,69 @@ export default function RegistrationScreen({ agent, wards, farmers = [], certifi
     }
   };
 
+  const saveJoin = async (event) => {
+    event.preventDefault();
+    if (!joining || saving) return;
+    const selectedCluster = clustersInWard(clusters, company, joining.city || agent.city, joining.ward).find((item) => String(item.id) === String(clusterId));
+    if (!selectedCluster) {
+      alert('Choose the company and a cluster in this farmer’s ward. The cluster leader comes from head office.');
+      return;
+    }
+    const held = membershipsOf(joining);
+    if (held.some((item) => item.company === company)) {
+      alert('This farmer is already registered with that company.');
+      return;
+    }
+    const membership = {
+      company,
+      cluster_id: selectedCluster.id,
+      cluster_name: selectedCluster.name,
+      leader_name: selectedCluster.leader_name,
+      city: selectedCluster.city,
+      ward: selectedCluster.ward,
+    };
+    setSaving(true);
+    try {
+      const next = [...held, membership];
+      await attachCompany(joining, next);
+      const code = joining.farmer_code;
+      setJoining(null);
+      setCompany(COMPANIES[0]);
+      setClusterId('');
+      await onSaved(`${code} is now also with ${company}.`);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  if (joining) {
+    const held = membershipsOf(joining).map((item) => item.company);
+    const openCompany = COMPANIES.find((name) => !held.includes(name)) || company;
+    return (
+      <form onSubmit={saveJoin}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 14 }}>
+          <button type="button" className="back-btn" onClick={() => setJoining(null)}>
+            <ArrowLeft size={16} /> Back
+          </button>
+          <h2 className="page-title" style={{ marginBottom: 0 }}>Add company</h2>
+        </div>
+        <p style={{ fontWeight: 700 }}>{joining.first_name} {joining.surname}</p>
+        <p className="code-hint">{joining.farmer_code} stays the same. Ward {joining.ward || 'not set'}. {held.length ? `Already with ${held.join(' · ')}.` : 'Not with a company yet.'}</p>
+        <CompanyClusterFields
+          company={held.includes(company) ? openCompany : company}
+          clusterId={clusterId}
+          clusters={clusters}
+          city={joining.city || agent.city}
+          ward={joining.ward || ''}
+          held={held}
+          onCompany={setCompany}
+          onCluster={setClusterId}
+        />
+        <button type="submit" className="btn-primary" disabled={saving}>{saving ? 'Saving...' : 'Add this company'}</button>
+      </form>
+    );
+  }
+
   if (editing) {
     return (
       <form onSubmit={saveEdit}>
@@ -284,13 +468,20 @@ export default function RegistrationScreen({ agent, wards, farmers = [], certifi
 
   if (viewMode === 'history') {
     const byCode = new Map();
-    [...farmers, ...storedFarmers].forEach((farmer) => {
+    mergeFarmers([...farmers, ...storedFarmers], remoteFarmers).forEach((farmer) => {
       const code = String(farmer.farmer_code || '').trim();
       if (!code) return;
       const current = byCode.get(code);
       const stamp = new Date(farmer.created_at || farmer.saved_at || 0).getTime() || Number(farmer.id) || 0;
       const currentStamp = current ? (new Date(current.created_at || current.saved_at || 0).getTime() || Number(current.id) || 0) : -1;
-      if (!current || stamp >= currentStamp) byCode.set(code, farmer);
+      if (!current || stamp >= currentStamp) {
+        const previous = membershipsOf(current);
+        const incoming = membershipsOf(farmer);
+        byCode.set(code, {
+          ...farmer,
+          memberships: incoming.length >= previous.length ? incoming : previous,
+        });
+      }
     });
     const q = search.trim().toLowerCase();
     const list = [...byCode.values()].sort((a, b) => {
@@ -298,12 +489,8 @@ export default function RegistrationScreen({ agent, wards, farmers = [], certifi
       return stamp(b) - stamp(a);
     }).filter((f) => {
       if (!q) return true;
-      return (
-        (f.farmer_code || '').toLowerCase().includes(q) ||
-        (`${f.first_name || ''} ${f.surname || ''}`).toLowerCase().includes(q) ||
-        (f.national_id || '').toLowerCase().includes(q) ||
-        (f.ward || '').toLowerCase().includes(q)
-      );
+      const hay = `${f.first_name || ''} ${f.surname || ''} ${f.farmer_code || ''} ${f.national_id || ''} ${f.ward || ''}`.toLowerCase();
+      return q.split(/\s+/).filter(Boolean).every((word) => hay.includes(word));
     });
     const pageRows = pageOf(list, histPage);
 
@@ -338,7 +525,21 @@ export default function RegistrationScreen({ agent, wards, farmers = [], certifi
                   {f.farmer_code} • {f.farmer_type || 'Type not set'} • {f.ward || agent.city} {Number(f.hectares) > 0 ? `• ${Number(f.hectares).toFixed(2)} ha` : ''}
                 </div>
                 <div style={{ fontSize: 12, color: '#6b7280', marginTop: 2 }}>ID: {f.national_id} {f.cell_number ? `• ${f.cell_number}` : ''}</div>
+                <div style={{ fontSize: 12, color: '#3e4216', marginTop: 4, fontWeight: 700 }}>{companyLabel(f)}</div>
               </div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+              <button
+                type="button"
+                onClick={() => {
+                  const held = membershipsOf(f).map((item) => item.company);
+                  setCompany(COMPANIES.find((name) => !held.includes(name)) || COMPANIES[0]);
+                  setClusterId('');
+                  setJoining(f);
+                }}
+                style={{ border: '1px solid #8a4e12', background: '#f8ecd4', color: '#8a4e12', padding: '8px 12px', borderRadius: 0, fontSize: 12, fontWeight: 700, cursor: 'pointer' }}
+              >
+                Add company
+              </button>
               <button
                 type="button"
                 onClick={() => startEdit(f)}
@@ -346,6 +547,7 @@ export default function RegistrationScreen({ agent, wards, farmers = [], certifi
               >
                 <Pencil size={14} /> Edit
               </button>
+              </div>
             </div>
           ))}
           {list.length === 0 && <p style={{ color: '#6b7280', fontSize: 13 }}>No farmers found.</p>}
@@ -364,6 +566,7 @@ export default function RegistrationScreen({ agent, wards, farmers = [], certifi
           <h3>✅ Registration Saved!</h3>
           <p style={{ color: '#374151', fontSize: 15 }}><strong>{savedFarmer.fullName}</strong> ({agent.city})</p>
           <div className="success-code">{savedFarmer.farmerCode}</div>
+          {savedFarmer.companies && <p style={{ color: '#3e4216', fontWeight: 700 }}>{savedFarmer.companies}</p>}
           <button type="button" className="btn-primary" onClick={() => { setSavedFarmer(null); setViewMode('history'); }}>Farmer list</button>
           <button type="button" className="btn-blue" style={{ marginTop: 10 }} onClick={() => setSavedFarmer(null)}>Register Another Farmer</button>
         </div>
@@ -387,7 +590,7 @@ export default function RegistrationScreen({ agent, wards, farmers = [], certifi
             onChange={(e) => setCodeRest(e.target.value.toUpperCase().replace(/[^A-Z0-9-]/g, ''))}
           />
         </div>
-        <p className="code-hint">The first two letters are the district. Type the rest of this farmer’s code.</p>
+        <p className="code-hint">The first two letters are the district. Type the rest of this farmer’s code. An existing code can be used again only to add another company.</p>
       </div>
       <div className="form-group"><label>First Name</label><input className="form-input" placeholder="Enter name" value={firstName} onChange={(e) => setFirstName(e.target.value)} /></div>
       <div className="form-group"><label>Surname</label><input className="form-input" placeholder="Enter surname" value={surname} onChange={(e) => setSurname(e.target.value)} /></div>
@@ -432,11 +635,20 @@ export default function RegistrationScreen({ agent, wards, farmers = [], certifi
       />
       <div className="form-group">
         <label>Ward in {agent.city}</label>
-        <select className="form-select" value={ward} onChange={(e) => setWard(e.target.value)}>
+        <select className="form-select" value={ward} onChange={(e) => { setWard(e.target.value); setClusterId(''); }}>
           <option value="">-- Select {agent.city} Ward --</option>
           {wards.map((w) => <option key={w.id} value={w.ward}>{w.ward}</option>)}
         </select>
       </div>
+      <CompanyClusterFields
+        company={company}
+        clusterId={clusterId}
+        clusters={clusters}
+        city={agent.city}
+        ward={ward}
+        onCompany={setCompany}
+        onCluster={setClusterId}
+      />
       <label className="checkbox-row">
         <input type="checkbox" checked={hasBank} onChange={(e) => setHasBank(e.target.checked)} />
         <span>Has Bank Details?</span>

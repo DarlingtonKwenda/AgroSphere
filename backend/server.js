@@ -5,8 +5,9 @@ const path = require('path');
 const fs = require('fs');
 const crypto = require('crypto');
 const pool = require('./db');
-const { buildContractPdf, signatureBuffer } = require('./contractPdf');
+const { buildContractPdf, buildClusterContractPdf, signatureBuffer } = require('./contractPdf');
 const { initAdminTables, mountAdminAuth, denyUnlessSuper } = require('./adminAuth');
+const { COMPANIES, ensureCompanies } = require('./companies');
 require('dotenv').config();
 
 const app = express();
@@ -809,6 +810,7 @@ async function initDatabase() {
   }
 
   await initAdminTables();
+  await ensureCompanies(pool);
 }
 
 async function fetchAggregation(city) {
@@ -948,6 +950,136 @@ function hubBuyingDistrict(name) {
   return found ? found[1] : '';
 }
 
+const DISTRICT_ALIASES = [
+  ['murewa', 'murehwa'],
+  ['ump', 'uzumba-maramba-pfungwe'],
+];
+
+function districtKeys(name) {
+  const key = String(name || '').trim().toLowerCase();
+  if (!key) return [];
+  const group = DISTRICT_ALIASES.find((names) => names.includes(key));
+  return group ? group : [key];
+}
+
+function districtInClause(column, name) {
+  const keys = districtKeys(name);
+  if (!keys.length) return { sql: '1 = 0', params: [] };
+  return {
+    sql: `LOWER(TRIM(${column})) IN (${keys.map(() => '?').join(',')})`,
+    params: keys,
+  };
+}
+
+async function clusterContractsForDistrict(city) {
+  const place = hubBuyingDistrict(city) || city || '';
+  const match = districtInClause('city', place);
+  const [rows] = await pool.query(
+    `SELECT client_uuid, cluster_id, company, cluster_name, leader_name, city, ward, officer_name, signed_at, signature_jpeg
+     FROM cluster_contracts WHERE ${match.sql}`,
+    match.params
+  );
+  return rows;
+}
+
+async function farmersForDistrict(city) {
+  const place = hubBuyingDistrict(city) || city || '';
+  const match = districtInClause('city', place);
+  const [farmers] = await pool.query(
+    `SELECT * FROM farmers WHERE ${match.sql} ORDER BY created_at DESC`,
+    match.params
+  );
+  return withMemberships(farmers);
+}
+
+async function withMemberships(rows) {
+  const list = Array.isArray(rows) ? rows : [];
+  if (!list.length) return list;
+  const codes = [...new Set(list.map((row) => row.farmer_code).filter(Boolean))];
+  if (!codes.length) return list.map((row) => ({ ...row, memberships: [] }));
+  const [memberships] = await pool.query(
+    'SELECT farmer_code, company, cluster_id, cluster_name, leader_name, city, ward FROM farmer_memberships WHERE farmer_code IN (?)',
+    [codes]
+  );
+  const byCode = new Map();
+  for (const row of memberships) {
+    const current = byCode.get(row.farmer_code) || [];
+    current.push({
+      company: row.company,
+      cluster_id: row.cluster_id,
+      cluster_name: row.cluster_name,
+      leader_name: row.leader_name,
+      city: row.city || '',
+      ward: row.ward || '',
+    });
+    byCode.set(row.farmer_code, current);
+  }
+  return list.map((row) => ({ ...row, memberships: byCode.get(row.farmer_code) || [] }));
+}
+
+async function saveMemberships(conn, farmerCode, memberships) {
+  const list = Array.isArray(memberships) ? memberships : [];
+  for (const item of list) {
+    const company = String(item?.company || '').trim();
+    const clusterName = String(item?.cluster_name || '').trim();
+    const leaderName = String(item?.leader_name || '').trim();
+    const city = String(item?.city || '').trim();
+    const ward = String(item?.ward || '').trim();
+    if (!COMPANIES.includes(company) || !clusterName || !leaderName) continue;
+    await conn.query(
+      `INSERT INTO farmer_memberships (farmer_code, company, cluster_id, cluster_name, leader_name, city, ward)
+       VALUES (?, ?, ?, ?, ?, ?, ?)
+       ON DUPLICATE KEY UPDATE
+         cluster_id = VALUES(cluster_id),
+         cluster_name = VALUES(cluster_name),
+         leader_name = VALUES(leader_name),
+         city = VALUES(city),
+         ward = VALUES(ward)`,
+      [farmerCode, company, Number(item.cluster_id) || null, clusterName, leaderName, city, ward]
+    );
+  }
+}
+
+async function placesForDistrict(city) {
+  const place = hubBuyingDistrict(city) || city || '';
+  const match = districtInClause('city', place);
+  const [wards] = await pool.query(
+    `SELECT * FROM locations WHERE ${match.sql} ORDER BY ward ASC`,
+    match.params
+  );
+  const [wardHubs] = await pool.query(
+    `SELECT * FROM ward_hubs WHERE ${match.sql} ORDER BY name ASC`,
+    match.params
+  );
+  return { wards, wardHubs };
+}
+
+async function loadTrainingPrograms() {
+  const [catalog] = await pool.query(
+    'SELECT id, title, material_content, material_file_name, material_file_url, material_file_type FROM training_catalog ORDER BY title ASC'
+  );
+  const [recorded] = await pool.query(
+    "SELECT DISTINCT topic FROM trainings WHERE topic IS NOT NULL AND TRIM(topic) <> '' ORDER BY topic ASC"
+  );
+  const seen = new Set(catalog.map((row) => String(row.title || '').trim().toLowerCase()));
+  const extras = [];
+  for (const row of recorded) {
+    const title = String(row.topic || '').trim();
+    const key = title.toLowerCase();
+    if (!title || seen.has(key)) continue;
+    seen.add(key);
+    extras.push({
+      id: `topic:${key}`,
+      title,
+      material_content: null,
+      material_file_name: null,
+      material_file_url: null,
+      material_file_type: null,
+    });
+  }
+  return [...catalog, ...extras].sort((a, b) => String(a.title).localeCompare(String(b.title)));
+}
+
 app.get('/api/districts', async (req, res) => {
   try {
     const [rows] = await pool.query(
@@ -968,14 +1100,15 @@ async function loadFieldDirectory() {
   const [processedProducts] = await pool.query('SELECT * FROM processed_products ORDER BY name ASC');
   const [processingCenters] = await pool.query('SELECT * FROM processing_centers ORDER BY name ASC');
   const [inputCatalog] = await pool.query('SELECT * FROM input_catalog ORDER BY name ASC');
-  const [trainings] = await pool.query('SELECT * FROM training_catalog ORDER BY title ASC');
+  const trainings = await loadTrainingPrograms();
   const [surveyTemplates] = await pool.query('SELECT * FROM survey_catalog ORDER BY title ASC');
   const [certifications] = await pool.query('SELECT * FROM certification_catalog ORDER BY name ASC');
+  const [clusters] = await pool.query('SELECT * FROM clusters ORDER BY company, city, ward, name');
   const [districtRows] = await pool.query(
     'SELECT DISTINCT province, city FROM locations WHERE city IS NOT NULL AND city <> "" ORDER BY city'
   );
   const places = districtRows.map((row) => ({ ...row, kind: 'district' }));
-  return { agents, places, locations, wardHubs, products, processedProducts, processingCenters, inputCatalog, trainings, surveyTemplates, certifications };
+  return { agents, places, locations, wardHubs, products, processedProducts, processingCenters, inputCatalog, trainings, surveyTemplates, certifications, clusters };
 }
 
 app.post('/api/login', async (req, res) => {
@@ -1006,16 +1139,17 @@ app.post('/api/login', async (req, res) => {
       province: hubName ? 'Final hub' : (places[0]?.province || agents[0].province || ''),
     };
 
-    const [wards] = await pool.query('SELECT * FROM locations WHERE city = ? ORDER BY ward ASC', [agent.city]);
-    const [wardHubs] = await pool.query('SELECT * FROM ward_hubs WHERE city = ? ORDER BY name ASC', [agent.city]);
+    const { wards, wardHubs } = await placesForDistrict(agent.city);
     const [products] = await pool.query('SELECT * FROM products WHERE active = 1 ORDER BY name ASC');
     const [processedProducts] = await pool.query('SELECT * FROM processed_products ORDER BY name ASC');
     const [processingCenters] = await pool.query('SELECT * FROM processing_centers ORDER BY name ASC');
     const [inputCatalog] = await pool.query('SELECT * FROM input_catalog ORDER BY name ASC');
-    const [trainings] = await pool.query('SELECT * FROM training_catalog ORDER BY title ASC');
+    const trainings = await loadTrainingPrograms();
     const [surveyTemplates] = await pool.query('SELECT * FROM survey_catalog ORDER BY title ASC');
     const [certifications] = await pool.query('SELECT * FROM certification_catalog ORDER BY name ASC');
-    const [farmers] = await pool.query('SELECT * FROM farmers WHERE city = ? ORDER BY created_at DESC', [hubBuyingDistrict(agent.city) || agent.city]);
+    const [clusters] = await pool.query('SELECT * FROM clusters ORDER BY company, city, ward, name');
+    const farmers = await farmersForDistrict(agent.city);
+    const clusterContracts = await clusterContractsForDistrict(agent.city);
     const [bags] = await pool.query('SELECT * FROM purchase_bags WHERE city = ? ORDER BY created_at DESC LIMIT 200', [agent.city]);
     const [purchases] = await pool.query(
       `SELECT p.*, TRIM(CONCAT(COALESCE(f.first_name, ''), ' ', COALESCE(f.surname, ''))) AS farmer_name
@@ -1033,7 +1167,7 @@ app.post('/api/login', async (req, res) => {
       agent,
       directory: await loadFieldDirectory(),
       config: {
-        wards, wardHubs, products, processedProducts, processingCenters, inputCatalog, trainings, surveyTemplates, certifications, farmers, bags, purchases,
+        wards, wardHubs, products, processedProducts, processingCenters, inputCatalog, trainings, surveyTemplates, certifications, clusters, clusterContracts, farmers, bags, purchases,
         stockPurchases,
         buyerFloats: await fetchFloats(agent.city),
         ...aggregation,
@@ -1047,16 +1181,17 @@ app.post('/api/login', async (req, res) => {
 app.get('/api/mobile-config', async (req, res) => {
   const { city } = req.query;
   try {
-    const [wards] = await pool.query('SELECT * FROM locations WHERE city = ? ORDER BY ward ASC', [city || '']);
-    const [wardHubs] = await pool.query('SELECT * FROM ward_hubs WHERE city = ? ORDER BY name ASC', [city || '']);
+    const { wards, wardHubs } = await placesForDistrict(city || '');
     const [products] = await pool.query('SELECT * FROM products WHERE active = 1 ORDER BY name ASC');
     const [processedProducts] = await pool.query('SELECT * FROM processed_products ORDER BY name ASC');
     const [processingCenters] = await pool.query('SELECT * FROM processing_centers ORDER BY name ASC');
     const [inputCatalog] = await pool.query('SELECT * FROM input_catalog ORDER BY name ASC');
-    const [trainings] = await pool.query('SELECT * FROM training_catalog ORDER BY title ASC');
+    const trainings = await loadTrainingPrograms();
     const [surveyTemplates] = await pool.query('SELECT * FROM survey_catalog ORDER BY title ASC');
     const [certifications] = await pool.query('SELECT * FROM certification_catalog ORDER BY name ASC');
-    const [farmers] = await pool.query('SELECT * FROM farmers WHERE city = ? ORDER BY created_at DESC', [hubBuyingDistrict(city) || city || '']);
+    const [clusters] = await pool.query('SELECT * FROM clusters ORDER BY company, city, ward, name');
+    const farmers = await farmersForDistrict(city || '');
+    const clusterContracts = await clusterContractsForDistrict(city || '');
     const [bags] = await pool.query('SELECT * FROM purchase_bags WHERE city = ? ORDER BY created_at DESC LIMIT 200', [city || '']);
     const [purchases] = await pool.query(
       `SELECT p.*, TRIM(CONCAT(COALESCE(f.first_name, ''), ' ', COALESCE(f.surname, ''))) AS farmer_name
@@ -1070,7 +1205,7 @@ app.get('/api/mobile-config', async (req, res) => {
     const stockPurchases = await fetchStockPurchases(city || '');
 
     res.json({
-      wards, wardHubs, products, processedProducts, processingCenters, inputCatalog, trainings, surveyTemplates, certifications, farmers, bags, purchases,
+      wards, wardHubs, products, processedProducts, processingCenters, inputCatalog, trainings, surveyTemplates, certifications, clusters, clusterContracts, farmers, bags, purchases,
       stockPurchases,
       directory: await loadFieldDirectory(),
       buyerFloats: await fetchFloats(city || ''),
@@ -1084,19 +1219,54 @@ app.get('/api/mobile-config', async (req, res) => {
 app.get('/api/farmers/search', async (req, res) => {
   const q = String(req.query.q || '').trim();
   const city = String(req.query.city || '').trim();
+  const words = q.split(/\s+/).filter(Boolean);
   if (q.length < 2) return res.json([]);
-  const like = `%${q.replace(/[%_]/g, '')}%`;
+  const wordClause = `(
+    LOWER(farmer_code) LIKE ?
+    OR LOWER(first_name) LIKE ?
+    OR LOWER(surname) LIKE ?
+    OR LOWER(CONCAT(first_name, ' ', surname)) LIKE ?
+    OR LOWER(IFNULL(national_id, '')) LIKE ?
+    OR LOWER(IFNULL(ward, '')) LIKE ?
+  )`;
+  const params = [];
+  for (const word of words) {
+    const like = `%${word.replace(/[%_]/g, '')}%`;
+    params.push(like, like, like, like, like, like);
+  }
+  const cityMatch = city ? districtInClause('city', city) : null;
+  if (cityMatch) params.push(...cityMatch.params);
   try {
     const [rows] = await pool.query(
-      `SELECT farmer_code, first_name, surname, city, ward
+      `SELECT farmer_code, first_name, surname, city, ward, national_id
        FROM farmers
-       WHERE (farmer_code LIKE ? OR first_name LIKE ? OR surname LIKE ? OR CONCAT(first_name, ' ', surname) LIKE ?)
-         ${city ? 'AND LOWER(city) = LOWER(?)' : ''}
+       WHERE ${words.map(() => wordClause).join(' AND ')}
+         ${cityMatch ? `AND ${cityMatch.sql}` : ''}
        ORDER BY surname, first_name
        LIMIT 30`,
-      city ? [like, like, like, like, city] : [like, like, like, like]
+      params
     );
-    res.json(rows);
+    res.json(await withMemberships(rows));
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.get('/api/mobile-trainings', async (req, res) => {
+  const city = hubBuyingDistrict(req.query.city) || String(req.query.city || '').trim();
+  const match = districtInClause("COALESCE(NULLIF(t.city, ''), f.city)", city);
+  try {
+    const [trainings] = await pool.query(
+      `SELECT t.client_uuid, t.farmer_code, t.farmer_name, t.city, t.topic, t.trainer_name, t.training_date, t.notes, t.created_at,
+              f.first_name, f.surname, f.ward
+       FROM trainings t
+       LEFT JOIN farmers f ON t.farmer_code = f.farmer_code
+       ${city ? `WHERE ${match.sql}` : ''}
+       ORDER BY t.created_at DESC
+       LIMIT 500`,
+      city ? match.params : []
+    );
+    res.json({ trainings });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -1114,16 +1284,50 @@ app.get('/api/admin/config', async (req, res) => {
     const [trainings] = await pool.query('SELECT * FROM training_catalog ORDER BY title');
     const [surveyTemplates] = await pool.query('SELECT * FROM survey_catalog ORDER BY title');
     const [certifications] = await pool.query('SELECT * FROM certification_catalog ORDER BY name');
+    const [clusters] = await pool.query('SELECT * FROM clusters ORDER BY company, city, ward, name');
     const [agents] = await pool.query('SELECT id, username, password, full_name, province, city FROM field_agents ORDER BY city');
     const [appReleases] = await pool.query('SELECT * FROM app_releases ORDER BY id DESC');
 
     res.json({
       locations, wardHubs, products, processedProducts, processingCenters,
-      inputCatalog, trainings, surveyTemplates, certifications, agents, appReleases,
+      inputCatalog, trainings, surveyTemplates, certifications, clusters, agents, appReleases,
     });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
+});
+
+app.post('/api/admin/clusters', async (req, res) => {
+  const company = String(req.body.company || '').trim();
+  const city = String(req.body.city || '').trim();
+  const ward = String(req.body.ward || '').trim();
+  const name = String(req.body.name || '').trim();
+  const leaderName = String(req.body.leader_name || '').trim();
+  if (!COMPANIES.includes(company)) return res.status(400).json({ error: 'Choose Organic Africa, B\'Ayoba, or KaZa.' });
+  if (!city || !ward) return res.status(400).json({ error: 'Choose the district and the ward. A cluster is a group inside that ward.' });
+  if (!name || !leaderName) return res.status(400).json({ error: 'Enter the cluster name and the cluster leader.' });
+  try {
+    await pool.query(
+      `INSERT INTO clusters (company, city, ward, name, leader_name) VALUES (?, ?, ?, ?, ?)
+       ON DUPLICATE KEY UPDATE leader_name = VALUES(leader_name)`,
+      [company, city, ward, name, leaderName]
+    );
+    res.json({ success: true });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.delete('/api/admin/clusters/:id', async (req, res) => {
+  const [[{ members }]] = await pool.query(
+    'SELECT COUNT(*) AS members FROM farmer_memberships WHERE cluster_id = ?',
+    [req.params.id]
+  );
+  if (Number(members) > 0) {
+    return res.status(400).json({ error: 'Farmers are already in this cluster. Leave it in place.' });
+  }
+  await pool.query('DELETE FROM clusters WHERE id = ?', [req.params.id]);
+  res.json({ success: true });
 });
 
 app.post('/api/admin/inputs', async (req, res) => {
@@ -1950,6 +2154,7 @@ app.post('/api/sync', async (req, res) => {
           JSON.stringify(Array.isArray(f.certifications) ? f.certifications : []),
         ]
       );
+      await saveMemberships(conn, f.farmer_code, f.memberships);
       syncedUuids.push(f.client_uuid);
     }
 
@@ -2255,6 +2460,37 @@ app.post('/api/sync', async (req, res) => {
     }
 
     for (const contract of contracts) {
+      if (contract.cluster_id && contract.signature_jpeg && contract.client_uuid) {
+        await conn.query(
+          `INSERT INTO cluster_contracts
+           (client_uuid, cluster_id, company, cluster_name, leader_name, city, ward, officer_name, signed_at, signature_jpeg)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+           ON DUPLICATE KEY UPDATE
+             client_uuid = VALUES(client_uuid),
+             company = VALUES(company),
+             cluster_name = VALUES(cluster_name),
+             leader_name = VALUES(leader_name),
+             city = VALUES(city),
+             ward = VALUES(ward),
+             officer_name = VALUES(officer_name),
+             signed_at = VALUES(signed_at),
+             signature_jpeg = VALUES(signature_jpeg)`,
+          [
+            contract.client_uuid,
+            Number(contract.cluster_id),
+            contract.company || '',
+            contract.cluster_name || '',
+            contract.leader_name || '',
+            contract.city || '',
+            contract.ward || '',
+            contract.officer_name || '',
+            contract.signed_at || new Date().toISOString(),
+            contract.signature_jpeg,
+          ]
+        );
+        syncedUuids.push(contract.client_uuid);
+        continue;
+      }
       if (!contract.client_uuid || !contract.farmer_code || !contract.signature_jpeg) continue;
       await conn.query(
         `INSERT INTO farmer_contracts
@@ -2321,6 +2557,47 @@ app.get('/api/admin/contracts/:uuid/pdf', async (req, res) => {
   }
 });
 
+app.get('/api/admin/cluster-contracts/:uuid/pdf', async (req, res) => {
+  try {
+    const [rows] = await pool.query(
+      'SELECT * FROM cluster_contracts WHERE client_uuid = ? LIMIT 1',
+      [req.params.uuid]
+    );
+    if (!rows.length) return res.status(404).json({ error: 'That cluster contract was not found.' });
+    const contract = rows[0];
+    const [members] = await pool.query(
+      `SELECT m.farmer_code, f.first_name, f.surname
+       FROM farmer_memberships m
+       LEFT JOIN farmers f ON f.farmer_code = m.farmer_code
+       WHERE m.cluster_id = ? OR (m.company = ? AND m.cluster_name = ? AND m.ward = ?)
+       ORDER BY m.farmer_code`,
+      [contract.cluster_id, contract.company, contract.cluster_name, contract.ward]
+    );
+    const pdf = buildClusterContractPdf(contract, members);
+    const name = String(contract.cluster_name || 'cluster').replace(/[^a-zA-Z0-9_-]/g, '');
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `attachment; filename="Cluster_contract_${name}.pdf"`);
+    res.send(pdf);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.get('/api/admin/cluster-contracts/:uuid/signature', async (req, res) => {
+  try {
+    const [rows] = await pool.query(
+      'SELECT signature_jpeg FROM cluster_contracts WHERE client_uuid = ? LIMIT 1',
+      [req.params.uuid]
+    );
+    const jpeg = rows.length ? signatureBuffer(rows[0].signature_jpeg) : null;
+    if (!jpeg) return res.status(404).json({ error: 'That contract has not been signed yet.' });
+    res.setHeader('Content-Type', 'image/jpeg');
+    res.send(jpeg);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
 app.get('/api/admin/contracts/:uuid/photo', async (req, res) => {
   try {
     const [rows] = await pool.query(
@@ -2341,9 +2618,10 @@ app.get('/api/dashboard', async (req, res) => {
   const hasCity = city && city !== 'ALL';
 
   try {
-    const [farmers] = hasCity
+    const [farmerRows] = hasCity
       ? await pool.query('SELECT * FROM farmers WHERE city = ? ORDER BY created_at DESC', [city])
       : await pool.query('SELECT * FROM farmers ORDER BY created_at DESC');
+    const farmers = await withMemberships(farmerRows);
 
     const [mappings] = await pool.query(
       `SELECT m.*, f.first_name, f.surname, f.ward, COALESCE(NULLIF(m.city,''), f.city) AS resolved_city
@@ -2396,6 +2674,15 @@ app.get('/api/dashboard', async (req, res) => {
        LEFT JOIN farmers f ON s.farmer_code = f.farmer_code
        ${hasCity ? "WHERE COALESCE(NULLIF(s.city,''), f.city) = ?" : ''}
        ORDER BY s.created_at DESC`,
+      hasCity ? [city] : []
+    );
+
+    const [clusterContracts] = await pool.query(
+      `SELECT id, client_uuid, cluster_id, company, cluster_name, leader_name, city, ward, officer_name, signed_at,
+              (signature_jpeg IS NOT NULL AND signature_jpeg <> '') AS has_signature
+       FROM cluster_contracts
+       ${hasCity ? 'WHERE city = ?' : ''}
+       ORDER BY signed_at DESC`,
       hasCity ? [city] : []
     );
 
@@ -2458,6 +2745,7 @@ app.get('/api/dashboard', async (req, res) => {
       processingSteps,
       buyerFloats,
       contracts,
+      clusterContracts,
       surveys,
       ...aggregation,
     });
