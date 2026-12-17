@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { db } from '../db';
 import { API_URL } from '../sync';
 import { makeUuid } from '../utils';
+import { recordInCompany } from '../companyScope';
 import FarmerCodeField from '../components/FarmerCodeField';
 import MobilePager, { pageOf } from '../components/MobilePager';
 
@@ -23,7 +24,7 @@ function farmerName(farmers, code) {
   return `${farmer.first_name || ''} ${farmer.surname || ''}`.trim() || code;
 }
 
-export default function FieldActivitiesScreen({ agent, farmers, products = [], onSaved, openHistory = false }) {
+export default function FieldActivitiesScreen({ agent, farmers, products = [], company = '', onSaved, openHistory = false }) {
   const [viewMode, setViewMode] = useState(openHistory ? 'history' : 'form');
   const [historyList, setHistoryList] = useState([]);
   const [histPage, setHistPage] = useState(1);
@@ -76,6 +77,7 @@ export default function FieldActivitiesScreen({ agent, farmers, products = [], o
       client_uuid: makeUuid(),
       farmer_code: farmerCode,
       city: agent.city,
+      company,
       activity_name: activityName,
       crop_name: cropName,
       activity_date: activityDate,
@@ -91,11 +93,12 @@ export default function FieldActivitiesScreen({ agent, farmers, products = [], o
   };
 
   if (viewMode === 'history') {
-    const pageRows = pageOf(historyList, histPage);
+    const shown = company ? historyList.filter((row) => recordInCompany(row, company, products)) : historyList;
+    const pageRows = pageOf(shown, histPage);
     return (
       <div>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
-          <h2 className="page-title" style={{ marginBottom: 0 }}>Field work history ({historyList.length})</h2>
+          <h2 className="page-title" style={{ marginBottom: 0 }}>Field work history ({shown.length})</h2>
           <button
             type="button"
             onClick={() => setViewMode('form')}
@@ -125,7 +128,7 @@ export default function FieldActivitiesScreen({ agent, farmers, products = [], o
           ))}
           {historyList.length === 0 && <p style={{ color: '#6b7280', fontSize: 13 }}>No field activities recorded yet.</p>}
         </div>
-        <MobilePager page={histPage} total={historyList.length} onChange={setHistPage} />
+        <MobilePager page={histPage} total={shown.length} onChange={setHistPage} />
       </div>
     );
   }
@@ -151,7 +154,7 @@ export default function FieldActivitiesScreen({ agent, farmers, products = [], o
     <form onSubmit={handleSave}>
       <h2 className="page-title">Field work</h2>
       <p style={{ fontSize: 13, color: '#4b5563', marginTop: -6, marginBottom: 12 }}>
-        Record the work done with a farmer on their field. It stays on the phone until it syncs to HQ.
+        Record the work done with a {company} farmer. Crops listed here are {company} products.
       </p>
       <FarmerCodeField farmers={farmers} city={agent.city} value={farmerCode} onChange={setFarmerCode} />
       <div className="form-group">

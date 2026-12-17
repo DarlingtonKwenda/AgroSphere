@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   UserPlus,
   ShoppingCart,
@@ -33,6 +33,7 @@ import SurveyScreen from './screens/SurveyScreen';
 import ProcessingScreen from './screens/ProcessingScreen';
 import { isFinalHubName } from './aggregation';
 import { placeSnapshot, saveDirectory } from './offlineLogin';
+import { COMPANIES, belongsTo, buyingCatalogFor, catalogFor, processingCatalogFor, recordInCompany } from './companyScope';
 
 const APP_VERSION = '1.0.0';
 const WEB_BUILD = typeof __WEB_BUILD__ === 'string' ? __WEB_BUILD__ : 'dev';
@@ -58,6 +59,8 @@ async function rememberTrainingNames() {
 
 export default function App() {
   const [session, setSession] = useState(null);
+  const [workingCompany, setWorkingCompany] = useState('');
+  const companyRef = useRef('');
   const [loadingSession, setLoadingSession] = useState(true);
   const [screen, setScreen] = useState('home');
   const [entryMode, setEntryMode] = useState('form');
@@ -87,8 +90,12 @@ export default function App() {
     (async () => {
       try {
         const saved = await db.meta.get('session');
+        const chosen = await db.meta.get('working-company');
+        const company = chosen?.value || saved?.value?.workingCompany || '';
+        companyRef.current = company;
+        setWorkingCompany(company);
         if (saved && saved.value) {
-          setSession(saved.value);
+          setSession({ ...saved.value, workingCompany: company });
         }
       } finally {
         setLoadingSession(false);
@@ -143,7 +150,15 @@ export default function App() {
         // A local name update must not block the office lists.
       }
     }
-    let updatedSession = activeSession;
+    let keptCompany = activeSession.workingCompany || '';
+    try {
+      const chosen = await db.meta.get('working-company');
+      const latest = await db.meta.get('session');
+      keptCompany = chosen?.value || latest?.value?.workingCompany || keptCompany;
+    } catch {
+      keptCompany = activeSession.workingCompany || '';
+    }
+    let updatedSession = { ...activeSession, workingCompany: keptCompany };
     let serverFarmers = null;
 
     if (online) {
@@ -165,6 +180,7 @@ export default function App() {
             certifications: cfg.certifications || [],
             clusters: cfg.clusters || [],
             clusterContracts: cfg.clusterContracts || [],
+            workingCompany: keptCompany,
             remoteFarmers: cfg.farmers || [],
             remoteBags: cfg.bags || [],
             remotePurchases: cfg.purchases || [],
@@ -175,8 +191,18 @@ export default function App() {
             remoteDispatches: cfg.dispatches || [],
             remoteStockPurchases: cfg.stockPurchases || [],
           };
-          setSession(updatedSession);
-          await db.meta.put({ key: 'session', value: updatedSession });
+          try {
+            const chosen = await db.meta.get('working-company');
+            if (chosen?.value) companyRef.current = chosen.value;
+          } catch {
+            // Keep the company already chosen on this phone.
+          }
+          updatedSession.workingCompany = companyRef.current;
+          setSession({ ...updatedSession, workingCompany: companyRef.current });
+          await db.meta.put({
+            key: 'session',
+            value: { ...updatedSession, workingCompany: companyRef.current },
+          });
           if (cfg.directory) {
             await saveDirectory({
               ...cfg.directory,
@@ -322,6 +348,7 @@ export default function App() {
       remoteDispatches: loginData.config.dispatches || [],
       remoteStockPurchases: loginData.config.stockPurchases || [],
     };
+    newSession.workingCompany = companyRef.current;
     await db.meta.put({ key: 'session', value: newSession });
     if (loginData.directory) {
       await saveDirectory({
@@ -359,6 +386,17 @@ export default function App() {
     setMenuOpen(false);
   };
 
+  const chooseCompany = async (company) => {
+    companyRef.current = company;
+    setWorkingCompany(company);
+    setSession((current) => (current ? { ...current, workingCompany: company } : current));
+    await db.meta.put({ key: 'working-company', value: company });
+    const saved = await db.meta.get('session');
+    if (saved?.value && companyRef.current === company) {
+      await db.meta.put({ key: 'session', value: { ...saved.value, workingCompany: company } });
+    }
+  };
+
   const handleAfterSave = async (msg) => {
     showToast(msg);
     await refreshLocalState(session);
@@ -379,6 +417,11 @@ export default function App() {
     clusterContracts,
   } = session;
   const atFinalHub = isFinalHubName(agent.city);
+  const company = workingCompany || '';
+  const companyProducts = buyingCatalogFor(products, company);
+  const processingProducts = processingCatalogFor(products, company);
+  const companyFarmers = company ? farmersList.filter((farmer) => belongsTo(farmer, company)) : [];
+  const companyPurchases = company ? purchasesList.filter((row) => recordInCompany(row, company, products)) : [];
 
   return (
     <div className="phone-frame">
@@ -449,7 +492,7 @@ export default function App() {
               >
                 <Menu size={20} />
               </button>
-              <h1>Organic Africa</h1>
+              <h1>{company || 'Organic Africa'}</h1>
             </div>
             <button
               type="button"
@@ -464,6 +507,21 @@ export default function App() {
             <strong>{agent.full_name || agent.username}</strong>
             <br />
             {atFinalHub ? `${agent.city} • Final hub` : `${agent.city} District • ${agent.province}`}
+          </p>
+          <div className="pill-group" style={{ marginTop: 12 }}>
+            {COMPANIES.map((name) => (
+              <button
+                type="button"
+                key={name}
+                className={`pill-option ${company === name ? 'active' : ''}`}
+                onClick={() => chooseCompany(name)}
+              >
+                {name}
+              </button>
+            ))}
+          </div>
+          <p style={{ marginTop: 8, fontSize: 13 }}>
+            {company ? `Working in ${company}. Products, buying, processing, and contracts stay in this company.` : 'Choose the company you are working for.'}
           </p>
         </div>
       ) : (
@@ -525,6 +583,7 @@ export default function App() {
             farmers={farmersList}
             certifications={certifications || []}
             clusters={clusters || []}
+            workingCompany={company}
             onSaved={handleAfterSave}
             onGoHome={() => navigate('home')}
             openHistory={entryMode === 'history'}
@@ -539,13 +598,16 @@ export default function App() {
             openHistory={entryMode === 'history'}
           />
         )}
-        {screen === 'buying' && (
+        {screen === 'buying' && !company ? (
+          <p className="code-hint">Choose B&apos;Ayoba, KaZa, or Organic Africa on the home screen before buying.</p>
+        ) : screen === 'buying' && (
           <BuyingScreen
             agent={agent}
-            farmers={farmersList}
-            products={products}
-            purchases={purchasesList}
-            stockPurchases={session.remoteStockPurchases || []}
+            farmers={companyFarmers}
+            products={companyProducts}
+            purchases={companyPurchases}
+            stockPurchases={(session.remoteStockPurchases || []).filter((row) => recordInCompany(row, company, products))}
+            company={company}
             onSaved={handleAfterSave}
             openHistory={entryMode === 'history'}
           />
@@ -562,21 +624,27 @@ export default function App() {
             openHistory={entryMode === 'history'}
           />
         )}
-        {screen === 'activities' && (
+        {screen === 'activities' && !company ? (
+          <p className="code-hint">Choose the company on the home screen first.</p>
+        ) : screen === 'activities' && (
           <FieldActivitiesScreen
             agent={agent}
-            farmers={farmersList}
-            products={products || []}
+            farmers={companyFarmers}
+            products={companyProducts}
+            company={company}
             onSaved={handleAfterSave}
             openHistory={entryMode === 'history'}
           />
         )}
-        {screen === 'contracts' && (
+        {screen === 'contracts' && !company ? (
+          <p className="code-hint">Choose the company on the home screen to open that company&apos;s cluster contract.</p>
+        ) : screen === 'contracts' && (
           <ContractScreen
             agent={agent}
-            farmers={farmersList}
-            clusters={clusters || []}
+            farmers={companyFarmers}
+            clusters={(clusters || []).filter((item) => item.company === company)}
             clusterContracts={clusterContracts || []}
+            workingCompany={company}
             onSaved={handleAfterSave}
             openHistory={entryMode === 'history'}
           />
@@ -590,9 +658,14 @@ export default function App() {
             openHistory={entryMode === 'history'}
           />
         )}
-        {screen === 'processing' && (
+        {screen === 'processing' && !company ? (
+          <p className="code-hint">Choose the company on the home screen before processing.</p>
+        ) : screen === 'processing' && (
           <ProcessingScreen
             agent={agent}
+            company={company}
+            products={processingProducts}
+            rawProducts={companyProducts}
             onSaved={handleAfterSave}
             openHistory={entryMode === 'history'}
           />

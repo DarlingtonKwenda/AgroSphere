@@ -44,8 +44,8 @@ function pointOf(canvas, event) {
   };
 }
 
-export default function ContractScreen({ agent, farmers = [], clusters = [], clusterContracts = [], onSaved }) {
-  const [company, setCompany] = useState('');
+export default function ContractScreen({ agent, farmers = [], clusters = [], clusterContracts = [], workingCompany = '', onSaved }) {
+  const [company, setCompany] = useState(workingCompany);
   const [ward, setWard] = useState('');
   const [clusterId, setClusterId] = useState('');
   const [page, setPage] = useState(1);
@@ -156,7 +156,7 @@ export default function ContractScreen({ agent, farmers = [], clusters = [], clu
       </p>
       <div className="form-group">
         <label>Company</label>
-        <select className="form-select" value={company} onChange={(e) => { setCompany(e.target.value); setWard(''); setClusterId(''); setPage(1); setSigning(false); }}>
+        <select className="form-select" value={company} disabled={Boolean(workingCompany)} onChange={(e) => { setCompany(e.target.value); setWard(''); setClusterId(''); setPage(1); setSigning(false); }}>
           <option value="">-- Select company --</option>
           {companies.map((name) => <option key={name} value={name}>{name}</option>)}
         </select>

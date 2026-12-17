@@ -24,11 +24,11 @@ const PRODUCT_CATALOG = [
   ...both({ company: 'Organic Africa', line_name: 'Small scale farming', name: 'Kalahari melon seed', botanical: 'Citrullus lanatus' }),
 
   ...bayoba({ company: "B'Ayoba", line_name: 'Wild collection', name: 'Baobab whole fruit', botanical: 'Adansonia digitata' }),
-  ...bayoba({ company: "B'Ayoba", line_name: 'Processing', name: 'Baobab pulp and seed', botanical: '', districts: BAYOBA_ORGANIC_DISTRICTS }),
-  ...bayoba({ company: "B'Ayoba", line_name: 'Processing', name: 'Baobab fibre', botanical: '', districts: BAYOBA_ORGANIC_DISTRICTS }),
-  ...bayoba({ company: "B'Ayoba", line_name: 'Processing', name: 'Baobab powder', botanical: '', districts: BAYOBA_ORGANIC_DISTRICTS }),
-  ...bayoba({ company: "B'Ayoba", line_name: 'Processing', name: 'Baobab seed', botanical: '', districts: BAYOBA_ORGANIC_DISTRICTS }),
-  ...bayoba({ company: "B'Ayoba", line_name: 'Processing', name: 'Baobab shells', botanical: '', districts: BAYOBA_ORGANIC_DISTRICTS }),
+  { company: "B'Ayoba", line_name: 'Processing', name: 'Baobab pulp and seed', botanical: '', certification: CERT_ORGANIC, districts: BAYOBA_ORGANIC_DISTRICTS },
+  { company: "B'Ayoba", line_name: 'Processing', name: 'Baobab fibre', botanical: '', certification: CERT_ORGANIC, districts: BAYOBA_ORGANIC_DISTRICTS },
+  { company: "B'Ayoba", line_name: 'Processing', name: 'Baobab powder', botanical: '', certification: CERT_ORGANIC, districts: BAYOBA_ORGANIC_DISTRICTS },
+  { company: "B'Ayoba", line_name: 'Processing', name: 'Baobab seed', botanical: '', certification: CERT_ORGANIC, districts: BAYOBA_ORGANIC_DISTRICTS },
+  { company: "B'Ayoba", line_name: 'Processing', name: 'Baobab shells', botanical: '', certification: CERT_ORGANIC, districts: BAYOBA_ORGANIC_DISTRICTS },
 
   ...both({ company: 'KaZa', line_name: 'Wild harvest', name: 'Ximenia caffra', botanical: 'Ximenia caffra' }),
   ...both({ company: 'KaZa', line_name: 'Wild harvest', name: 'Ximenia americana', botanical: 'Ximenia americana' }),
@@ -123,6 +123,20 @@ async function ensureCompanies(pool) {
     }
   }
 
+  const companyColumns = [
+    'ALTER TABLE purchases ADD COLUMN company VARCHAR(40) NULL',
+    'ALTER TABLE purchase_bags ADD COLUMN company VARCHAR(40) NULL',
+    'ALTER TABLE processing_steps ADD COLUMN company VARCHAR(40) NULL',
+    'ALTER TABLE field_activities ADD COLUMN company VARCHAR(40) NULL',
+  ];
+  for (const sql of companyColumns) {
+    try {
+      await pool.query(sql);
+    } catch {
+      // Column already exists.
+    }
+  }
+
   const alters = [
     "ALTER TABLE products ADD COLUMN company VARCHAR(40) NULL",
     "ALTER TABLE products ADD COLUMN line_name VARCHAR(40) NULL",
@@ -173,6 +187,15 @@ async function ensureCompanies(pool) {
       [item.name, item.company, item.line_name, item.botanical || '', item.certification, item.districts || '']
     );
   }
+
+  await pool.query(
+    `UPDATE products
+     SET active = 0
+     WHERE company = ?
+       AND line_name = 'Processing'
+       AND certification <> ?`,
+    ["B'Ayoba", CERT_ORGANIC]
+  );
 }
 
 module.exports = { COMPANIES, ensureCompanies };

@@ -32,7 +32,7 @@ function amount(value, unit) {
   return `${qty.toFixed(qty % 1 === 0 ? 0 : 1)} ${unit || 'kg'}`;
 }
 
-export default function ProcessingScreen({ agent, onSaved, openHistory = false }) {
+export default function ProcessingScreen({ agent, company = '', products = [], rawProducts = [], onSaved, openHistory = false }) {
   const [viewMode, setViewMode] = useState(openHistory ? 'history' : 'hub');
   const [stepId, setStepId] = useState('loading');
   const [rows, setRows] = useState([]);
@@ -50,7 +50,13 @@ export default function ProcessingScreen({ agent, onSaved, openHistory = false }
   const [historyFilter, setHistoryFilter] = useState(openHistory ? 'all' : 'loading');
 
   const step = stepById(stepId);
-  const loads = rows.filter((row) => row.step === 'loading');
+  const processedCrops = products.map((item) => item.name).filter(Boolean);
+  const incomingCrops = (rawProducts.length ? rawProducts : products).map((item) => item.name).filter(Boolean);
+  const cropsFor = (id) => (
+    (id === 'cleaning' || id === 'export') && processedCrops.length ? processedCrops : (incomingCrops.length ? incomingCrops : processedCrops)
+  );
+  const companyCrops = cropsFor(stepId);
+  const loads = rows.filter((row) => row.step === 'loading' && (!company || row.company === company));
 
   const loadRows = async () => {
     const localRows = await db.processing_steps.where('city').equals(agent.city).reverse().toArray();
@@ -85,7 +91,7 @@ export default function ProcessingScreen({ agent, onSaved, openHistory = false }
   const openStep = (id, mode) => {
     const next = stepById(id);
     setStepId(id);
-    setCrop(next.crops[0]);
+    setCrop(cropsFor(id)[0] || '');
     setQtyIn('');
     setQtyOut('');
     setPlate('');
@@ -141,6 +147,7 @@ export default function ProcessingScreen({ agent, onSaved, openHistory = false }
       client_uuid: makeUuid(),
       step: step.id,
       city: agent.city,
+      company,
       crop,
       ref_code: code,
       loading_uuid: step.id === 'offloading' ? loadingUuid : '',
@@ -172,7 +179,9 @@ export default function ProcessingScreen({ agent, onSaved, openHistory = false }
       <div>
         <h2 className="page-title">Processing</h2>
         <p style={{ fontSize: 13, color: '#4b5563', marginTop: -6, marginBottom: 12 }}>
-          Start with the step that happened. More steps can be added later.
+          {company === "B'Ayoba"
+            ? "B'Ayoba processes Baobab whole fruit into organic pulp and seed, fibre, powder, seed, and shells. That processing is for Rushinga, Mt Darwin, and Mudzi."
+            : `Processing for ${company}. Only ${company} products are listed.`}
         </p>
         <div className="module-grid">
           {PROCESS_STEPS.map((item) => {
@@ -201,7 +210,8 @@ export default function ProcessingScreen({ agent, onSaved, openHistory = false }
 
   if (viewMode === 'history' && !savedCard) {
     const showingAll = historyFilter === 'all';
-    const list = showingAll ? rows : rows.filter((row) => row.step === historyFilter);
+    const companyRows = company ? rows.filter((row) => row.company === company) : rows;
+    const list = showingAll ? companyRows : companyRows.filter((row) => row.step === historyFilter);
     const pageRows = pageOf(list, histPage);
     return (
       <div>
@@ -279,7 +289,7 @@ export default function ProcessingScreen({ agent, onSaved, openHistory = false }
       <div className="form-group">
         <label>{step.id === 'export' ? 'What is leaving' : 'Crop'}</label>
         <select className="form-select" value={crop} onChange={(event) => setCrop(event.target.value)}>
-          {step.crops.map((name) => <option key={name} value={name}>{name}</option>)}
+          {companyCrops.map((name) => <option key={name} value={name}>{name}</option>)}
         </select>
       </div>
 

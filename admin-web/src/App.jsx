@@ -255,10 +255,10 @@ export default function App() {
   const cropOf = (row) => String(row?.produce_name || row?.crop_name || row?.crop || row?.raw_crop || row?.processed_product || '').trim();
   const sameProduct = (row) => selectedProduct === 'ALL' || cropOf(row).toLowerCase() === selectedProduct.toLowerCase();
   const productNames = [...new Set([
-    ...(config.products || []).map((item) => item.name),
-    ...(data.purchases || []).map((item) => item.produce_name),
-    ...(data.cleanings || []).map((item) => item.produce_name),
-    ...PROCESS_LINES.map((line) => line.crop),
+    ...(config.products || []).filter((item) => selectedCompany === 'ALL' || item.company === selectedCompany).map((item) => item.name),
+    ...(selectedCompany === 'ALL' ? (data.purchases || []).map((item) => item.produce_name) : []),
+    ...(selectedCompany === 'ALL' ? (data.cleanings || []).map((item) => item.produce_name) : []),
+    ...(selectedCompany === 'ALL' ? PROCESS_LINES.map((line) => line.crop) : []),
   ].filter(Boolean))].sort((a, b) => a.localeCompare(b));
   const scopedPurchases = (data.purchases || []).filter(sameProduct);
   const cropFarmers = new Set(scopedPurchases.map((item) => item.farmer_code).filter(Boolean));
@@ -283,6 +283,7 @@ export default function App() {
   });
   const inCompany = (row) => {
     if (selectedCompany === 'ALL') return true;
+    if (row?.company) return row.company === selectedCompany;
     const crop = cropOf(row).toLowerCase();
     const owners = crop ? productOwners.get(crop) : null;
     if (owners && owners.size) return owners.has(selectedCompany);
@@ -291,7 +292,7 @@ export default function App() {
   };
   const scoped = {
     ...data,
-    farmers: (data.farmers || []).filter(inCompany),
+    farmers: (data.farmers || []).filter((farmer) => selectedCompany === 'ALL' || companyOf(farmer).includes(selectedCompany)),
     purchases: byDate(scopedPurchases, (row) => row.purchased_at || row.created_at).filter(inCompany),
     bags: byDate((data.bags || []).filter(sameProduct), (row) => row.created_at).filter(inCompany),
     inputSupplies: byDate(linkedToCrop(data.inputSupplies || []), (row) => row.supplied_at || row.created_at).filter(inCompany),
@@ -479,7 +480,7 @@ export default function App() {
             <select
               className="city-select"
               value={selectedCompany}
-              onChange={(e) => setSelectedCompany(e.target.value)}
+              onChange={(e) => { setSelectedCompany(e.target.value); setSelectedProduct('ALL'); }}
               aria-label="Company"
             >
               <option value="ALL">All companies</option>

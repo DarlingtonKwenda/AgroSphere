@@ -847,7 +847,7 @@ async function fetchAggregation(city) {
 
 async function fetchStockPurchases(city) {
   const [rows] = await pool.query(
-    `SELECT p.client_uuid, p.farmer_code, p.city, p.produce_name, p.weight_kg, p.price_per_kg, p.total_payment, p.purchased_at, p.created_at, p.recorded_by, f.ward,
+    `SELECT p.client_uuid, p.farmer_code, p.city, p.company, p.produce_name, p.weight_kg, p.price_per_kg, p.total_payment, p.purchased_at, p.created_at, p.recorded_by, f.ward,
             TRIM(CONCAT(COALESCE(f.first_name, ''), ' ', COALESCE(f.surname, ''))) AS farmer_name
      FROM purchases p
      LEFT JOIN farmers f ON p.farmer_code = f.farmer_code
@@ -2177,10 +2177,10 @@ app.post('/api/sync', async (req, res) => {
 
     for (const p of purchases) {
       await conn.query(
-        `INSERT IGNORE INTO purchases (client_uuid, farmer_code, city, lot_code, produce_name, weight_kg, price_per_kg, total_payment, purchased_at, buying_time, recorded_by)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT IGNORE INTO purchases (client_uuid, farmer_code, city, company, lot_code, produce_name, weight_kg, price_per_kg, total_payment, purchased_at, buying_time, recorded_by)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
-          p.client_uuid, p.farmer_code, p.city || '', p.lot_code || null,
+          p.client_uuid, p.farmer_code, p.city || '', p.company || null, p.lot_code || null,
           p.produce_name || 'Rosella', p.weight_kg, p.price_per_kg, p.total_payment,
           p.purchased_at || new Date().toISOString(), p.buying_time || null, recordedBy(p),
         ]
@@ -2190,11 +2190,11 @@ app.post('/api/sync', async (req, res) => {
         for (const b of p.bags_detail) {
           await conn.query(
             `INSERT IGNORE INTO purchase_bags
-            (client_uuid, bag_code, purchase_uuid, farmer_code, city, produce_name, bag_number, weight_kg, price_per_kg, recorded_by)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            (client_uuid, bag_code, purchase_uuid, farmer_code, city, company, produce_name, bag_number, weight_kg, price_per_kg, recorded_by)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
             [
               b.client_uuid || `${p.client_uuid}-B${b.bag_number}`, b.bag_code, p.client_uuid,
-              p.farmer_code, p.city || '', p.produce_name || 'Rosella', b.bag_number, b.weight_kg, p.price_per_kg,
+              p.farmer_code, p.city || '', p.company || null, p.produce_name || 'Rosella', b.bag_number, b.weight_kg, p.price_per_kg,
               recordedBy(b) || recordedBy(p),
             ]
           );
@@ -2233,10 +2233,10 @@ app.post('/api/sync', async (req, res) => {
       if (!activity.client_uuid || !activity.farmer_code || !activity.activity_name) continue;
       await conn.query(
         `INSERT IGNORE INTO field_activities
-         (client_uuid, farmer_code, city, activity_name, crop_name, activity_date, notes, officer_name)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+         (client_uuid, farmer_code, city, company, activity_name, crop_name, activity_date, notes, officer_name)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
-          activity.client_uuid, activity.farmer_code, activity.city || '',
+          activity.client_uuid, activity.farmer_code, activity.city || '', activity.company || null,
           String(activity.activity_name).slice(0, 100),
           activity.crop_name || '',
           activity.activity_date || '',
@@ -2294,17 +2294,17 @@ app.post('/api/sync', async (req, res) => {
       if (!step.client_uuid || !step.step) continue;
       await conn.query(
         `INSERT INTO processing_steps
-         (client_uuid, step, city, crop, ref_code, loading_uuid, qty_in, unit_in, qty_out, unit_out, vehicle_plate, place_from, place_to, worked_on, notes, recorded_by)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         (client_uuid, step, city, company, crop, ref_code, loading_uuid, qty_in, unit_in, qty_out, unit_out, vehicle_plate, place_from, place_to, worked_on, notes, recorded_by)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON DUPLICATE KEY UPDATE
-           crop = VALUES(crop), qty_in = VALUES(qty_in), qty_out = VALUES(qty_out),
+           company = VALUES(company), crop = VALUES(crop), qty_in = VALUES(qty_in), qty_out = VALUES(qty_out),
            unit_out = VALUES(unit_out), vehicle_plate = VALUES(vehicle_plate),
            place_from = VALUES(place_from), place_to = VALUES(place_to),
            worked_on = VALUES(worked_on), notes = VALUES(notes),
            loading_uuid = VALUES(loading_uuid),
            recorded_by = COALESCE(NULLIF(VALUES(recorded_by), ''), recorded_by)`,
         [
-          step.client_uuid, String(step.step).slice(0, 30), step.city || '', step.crop || '',
+          step.client_uuid, String(step.step).slice(0, 30), step.city || '', step.company || null, step.crop || '',
           step.ref_code || '', step.loading_uuid || '',
           cleanNumber(step.qty_in), step.unit_in || 'kg', cleanNumber(step.qty_out), step.unit_out || 'kg',
           String(step.vehicle_plate || '').trim().toUpperCase(),

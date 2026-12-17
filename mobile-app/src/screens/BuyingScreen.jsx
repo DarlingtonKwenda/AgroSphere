@@ -1,11 +1,11 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { db } from '../db';
 import { makeUuid, buildBagCode, buyingTimeFor, calendarDay, mergeFarmerPurchases, purchasesOnDay, timeLabel } from '../utils';
 import { hubBuyingDistrict, isFinalHubName } from '../aggregation';
 import FarmerCodeField from '../components/FarmerCodeField';
 import MobilePager, { pageOf } from '../components/MobilePager';
 
-export default function BuyingScreen({ agent, farmers, products, purchases = [], stockPurchases = [], onSaved, openHistory = false }) {
+export default function BuyingScreen({ agent, farmers, products, purchases = [], stockPurchases = [], company = '', onSaved, openHistory = false }) {
   const [viewMode, setViewMode] = useState(openHistory ? 'history' : 'form');
   const [histPage, setHistPage] = useState(1);
   const [farmerCode, setFarmerCode] = useState('');
@@ -15,6 +15,12 @@ export default function BuyingScreen({ agent, farmers, products, purchases = [],
   const [bagWeight, setBagWeight] = useState('');
   const [bags, setBags] = useState([]);
   const [savedLabels, setSavedLabels] = useState(null);
+
+  useEffect(() => {
+    const first = products[0];
+    setSelectedProd(first?.name || '');
+    setPricePerKg(first?.price_per_kg ?? '');
+  }, [products, company]);
 
   const selectedFarmer = farmers.find((f) => f.farmer_code === farmerCode)
     || (pickedFarmer && pickedFarmer.farmer_code === farmerCode ? pickedFarmer : null);
@@ -92,6 +98,10 @@ export default function BuyingScreen({ agent, farmers, products, purchases = [],
       alert('Select Farmer, Product, and add at least 1 weighed bag.');
       return;
     }
+    if (!company) {
+      alert('Choose the company on the home screen before buying.');
+      return;
+    }
     if (buyingDistrict && String(selectedFarmer?.city || '').trim().toLowerCase() !== buyingDistrict.toLowerCase()) {
       alert(`Only farmers from ${buyingDistrict} can sell at ${agent.city}.`);
       return;
@@ -119,6 +129,7 @@ export default function BuyingScreen({ agent, farmers, products, purchases = [],
       farmer_code: farmerCode,
       farmer_name: selectedFarmer ? `${selectedFarmer.first_name || ''} ${selectedFarmer.surname || ''}`.trim() : farmerCode,
       city: agent.city,
+      company,
       produce_name: selectedProd,
       weight_kg: Number(finalWeight.toFixed(2)),
       price_per_kg: Number(pricePerKg),
@@ -241,6 +252,7 @@ export default function BuyingScreen({ agent, farmers, products, purchases = [],
   return (
     <form onSubmit={handleSave}>
       <h2 className="page-title">{isFinalHubName(agent.city) ? `Buying at ${agent.city}` : 'Record a purchase'}</h2>
+      <p className="code-hint">Buying for {company}. Only farmers registered with {company} are listed, and only {company} products.</p>
       {isFinalHubName(agent.city) && (
         <p style={{ fontSize: 13, color: '#374151', marginTop: 0 }}>
           {buyingDistrict
@@ -266,7 +278,7 @@ export default function BuyingScreen({ agent, farmers, products, purchases = [],
         </p>
       )}
       <div className="form-group">
-        <label>Company Product (Set by HQ)</label>
+        <label>{company} product</label>
         <select className="form-select" value={selectedProd} onChange={(e) => handleProductChange(e.target.value)}>
           <option value="">-- Select Product --</option>
           {products.map((p) => (
