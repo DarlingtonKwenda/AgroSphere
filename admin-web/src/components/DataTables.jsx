@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { parseJsonSafe } from '../config';
 import { api } from '../api';
 import { getRecordDateStr } from '../utils/exportExcel';
-import { PROCESS_STEPS, stepById } from '../utils/processLines';
+import { PROCESS_STEPS, stepById, stepsForCompany } from '../utils/processLines';
 import FarmShapeModal from './FarmShapeModal';
 import ListPager, { usePagedRows } from './ListPager';
 
@@ -461,32 +461,28 @@ function qtyText(value, unit) {
 }
 
 function stepAmount(row) {
-  if (row.step === 'export') return qtyText(row.qty_out, row.unit_out || 'kg');
-  if (row.step === 'oil') {
-    const inn = qtyText(row.qty_in, 'kg');
-    const out = Number(row.qty_out || 0) > 0 ? qtyText(row.qty_out, 'L') : '';
-    return [inn && `${inn} in`, out && `${out} oil`].filter(Boolean).join(' · ');
-  }
-  if (row.step === 'cracking' || row.step === 'cleaning') {
-    const inn = qtyText(row.qty_in, 'kg');
-    const out = Number(row.qty_out || 0) > 0 ? qtyText(row.qty_out, 'kg') : '';
-    return [inn && `${inn} in`, out && `${out} out`].filter(Boolean).join(' · ');
-  }
+  const outStep = ['dispatch', 'export', 'oil_collect', 'butter'].includes(row.step);
+  if (outStep) return qtyText(row.qty_out, row.unit_out || 'kg');
+  const inn = Number(row.qty_in || 0) > 0 ? qtyText(row.qty_in, 'kg') : '';
+  const out = Number(row.qty_out || 0) > 0 ? qtyText(row.qty_out, row.unit_out || 'kg') : '';
+  if (inn || out) return [inn && `${inn} in`, out && `${out} out`].filter(Boolean).join(' · ');
   return qtyText(row.qty_in, 'kg');
 }
 
 /* ================= 5. PROCESSING ================= */
-export function ProcessingTable({ steps = [], search = '', city = '' }) {
+export function ProcessingTable({ steps = [], search = '', city = '', company = 'ALL' }) {
   const [stepFilter, setStepFilter] = useState('ALL');
+  const stageCards = company && company !== 'ALL' ? stepsForCompany(company) : PROCESS_STEPS.filter((item) => steps.some((row) => row.step === item.id) || !['loading', 'offloading', 'oil', 'export'].includes(item.id));
   const filtered = steps.filter((row) => stepFilter === 'ALL' || row.step === stepFilter);
-  const page = usePagedRows(filtered, `${city}|${search}|${stepFilter}`);
+  const page = usePagedRows(filtered, `${city}|${search}|${stepFilter}|${company}`);
 
   return (
     <>
       <div className="line-board">
-        {PROCESS_STEPS.map((item) => {
+        {stageCards.map((item) => {
           const rows = steps.filter((row) => row.step === item.id);
-          const kg = rows.reduce((sum, row) => sum + Number(item.id === 'export' || item.id === 'oil' ? row.qty_out : row.qty_in || 0), 0);
+          const outStep = ['dispatch', 'export', 'oil', 'oil_collect'].includes(item.id);
+          const kg = rows.reduce((sum, row) => sum + Number(outStep ? row.qty_out : row.qty_in || 0), 0);
           return (
             <button
               key={item.id}
@@ -497,14 +493,14 @@ export function ProcessingTable({ steps = [], search = '', city = '' }) {
               <strong>{item.title}</strong>
               <div className="line-path">{item.sub}</div>
               <div className="line-qty">{rows.length} record{rows.length === 1 ? '' : 's'}</div>
-              <div className="line-count">{qtyText(kg, item.unit)} {item.id === 'oil' || item.id === 'export' ? 'out' : 'recorded'}</div>
+              <div className="line-count">{qtyText(kg, item.unit)} {outStep ? 'out' : 'recorded'}</div>
             </button>
           );
         })}
       </div>
 
       <div className="card">
-        <h3>{stepFilter === 'ALL' ? 'All steps' : stepById(stepFilter)?.title}</h3>
+        <h3>{stepFilter === 'ALL' ? 'All stages' : stepById(stepFilter, company)?.title}</h3>
         <div className="table-wrap">
           <table>
             <thead>
@@ -526,7 +522,7 @@ export function ProcessingTable({ steps = [], search = '', city = '' }) {
                 <tr key={row.client_uuid || row.id}>
                   <td>{getRecordDateStr(row.worked_on || row.created_at) || '-'}</td>
                   <td>{row.city || '-'}</td>
-                  <td><strong>{stepById(row.step)?.title || row.step}</strong></td>
+                  <td><strong>{stepById(row.step, row.company)?.title || row.step}</strong></td>
                   <td><span className="code-pill">{row.ref_code || '-'}</span></td>
                   <td>{row.crop || '-'}</td>
                   <td>{stepAmount(row) || '-'}</td>

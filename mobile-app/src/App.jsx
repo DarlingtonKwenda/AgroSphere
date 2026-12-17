@@ -33,7 +33,8 @@ import SurveyScreen from './screens/SurveyScreen';
 import ProcessingScreen from './screens/ProcessingScreen';
 import { isFinalHubName } from './aggregation';
 import { placeSnapshot, saveDirectory } from './offlineLogin';
-import { COMPANIES, belongsTo, buyingCatalogFor, catalogFor, processingCatalogFor, recordInCompany } from './companyScope';
+import { COMPANIES, belongsTo, buyingCatalogFor, recordInCompany } from './companyScope';
+import { processingBlurb } from './processLines';
 
 const APP_VERSION = '1.0.0';
 const WEB_BUILD = typeof __WEB_BUILD__ === 'string' ? __WEB_BUILD__ : 'dev';
@@ -419,7 +420,6 @@ export default function App() {
   const atFinalHub = isFinalHubName(agent.city);
   const company = workingCompany || '';
   const companyProducts = buyingCatalogFor(products, company);
-  const processingProducts = processingCatalogFor(products, company);
   const companyFarmers = company ? farmersList.filter((farmer) => belongsTo(farmer, company)) : [];
   const companyPurchases = company ? purchasesList.filter((row) => recordInCompany(row, company, products)) : [];
 
@@ -574,6 +574,7 @@ export default function App() {
             onSelect={(key) => navigate(key, 'form')}
             onHistory={(key) => navigate(key, 'history')}
             finalHub={atFinalHub}
+            processingSub={company ? processingBlurb(company) : 'Choose the company first'}
           />
         )}
         {screen === 'registration' && (
@@ -664,8 +665,6 @@ export default function App() {
           <ProcessingScreen
             agent={agent}
             company={company}
-            products={processingProducts}
-            rawProducts={companyProducts}
             onSaved={handleAfterSave}
             openHistory={entryMode === 'history'}
           />

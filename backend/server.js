@@ -159,14 +159,27 @@ function listedName(raw, names) {
 }
 
 function normalizeProcessStep(value) {
-  const text = String(value || '').trim().toLowerCase();
+  const text = String(value || '').trim().toLowerCase().replace(/[_-]+/g, ' ');
+  if (!text) return '';
+  if (text.startsWith('intake') || text.startsWith('receiv')) return 'intake';
   if (text.startsWith('load')) return 'loading';
   if (text.startsWith('off')) return 'offloading';
   if (text.startsWith('crack')) return 'cracking';
-  if (text.startsWith('oil')) return 'oil';
+  if (text.startsWith('dry')) return 'drying';
+  if (text.startsWith('seed clean')) return 'seed_clean';
   if (text.startsWith('clean')) return 'cleaning';
-  if (text.startsWith('export')) return 'export';
-  return '';
+  if (text.startsWith('pulp')) return 'pulp_seed';
+  if (text.startsWith('fibre') || text.startsWith('fiber')) return 'fibre';
+  if (text.startsWith('powder') || text.startsWith('mill')) return 'powder';
+  if (text === 'seed' || text.startsWith('seed sep')) return 'seed';
+  if (text.startsWith('shell')) return 'shells';
+  if (text.startsWith('press')) return 'pressing';
+  if (text.startsWith('oil collect') || text === 'oil collection') return 'oil_collect';
+  if (text.startsWith('oil')) return 'oil';
+  if (text.startsWith('butter')) return 'butter';
+  if (text.startsWith('pack')) return 'packing';
+  if (text.startsWith('dispatch') || text.startsWith('export')) return text.startsWith('export') ? 'export' : 'dispatch';
+  return text.slice(0, 30);
 }
 
 const DISTRICT_CODES = {

@@ -10,7 +10,7 @@ import {
   Factory,
 } from 'lucide-react';
 
-export default function HomeGrid({ onSelect, onHistory, finalHub = false }) {
+export default function HomeGrid({ onSelect, onHistory, finalHub = false, processingSub = 'Stages for each product' }) {
   const modules = [
     { key: 'registration', title: 'Register', sub: 'Add a farmer', records: 'Farmer list', bg: '#e8ead4', color: '#3e4216', icon: UserPlus },
     { key: 'inputs', title: 'Inputs', sub: 'Seed and fertilizer given', records: 'Input records', bg: '#6e7330', color: '#f5f6f0', icon: Sprout },
@@ -20,7 +20,7 @@ export default function HomeGrid({ onSelect, onHistory, finalHub = false }) {
     { key: 'activities', title: 'Field work', sub: 'Work done on a farm', records: 'Field work records', bg: '#6e7330', color: '#fffaf0', icon: ClipboardList },
     { key: 'contracts', title: 'Contract', sub: 'One contract per cluster', records: 'Cluster contracts', bg: '#f8ecd4', color: '#8a4e12', icon: FileSignature },
     { key: 'surveys', title: 'Survey', sub: 'Questions for a farmer', records: 'Survey records', bg: '#e8ead4', color: '#3e4216', icon: ListChecks },
-    { key: 'processing', title: 'Processing', sub: 'Load, crack, clean, press, or export', records: 'Processing records', bg: '#f8ecd4', color: '#8a4e12', icon: Factory },
+    { key: 'processing', title: 'Processing', sub: processingSub, records: 'Processing records', bg: '#f8ecd4', color: '#8a4e12', icon: Factory },
   ].filter((item) => !finalHub || item.key === 'buying');
 
   return (

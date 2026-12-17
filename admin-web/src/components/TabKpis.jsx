@@ -119,17 +119,15 @@ export default function TabKpis({ tab, data }) {
 
   if (tab === 'processing') {
     const steps = data.processingSteps || [];
-    const sum = (id, field) => steps.filter((row) => row.step === id).reduce((total, row) => total + Number(row[field] || 0), 0);
-    const loaded = sum('loading', 'qty_in');
-    const offloaded = sum('offloading', 'qty_in');
-    const oil = sum('oil', 'qty_out');
-    const exported = steps.filter((row) => row.step === 'export').length;
+    const broughtIn = steps.reduce((total, row) => total + Number(row.qty_in || 0), 0);
+    const oil = steps.filter((row) => row.unit_out === 'L').reduce((total, row) => total + Number(row.qty_out || 0), 0);
+    const dispatched = steps.filter((row) => row.step === 'dispatch' || row.step === 'export').length;
     return (
       <div className="kpi-grid">
-        <KpiCard label="Loaded" value={`${loaded.toFixed(1)} kg`} sub="Crop put on a vehicle" icon={Factory} color="#6e7330" />
-        <KpiCard label="Offloaded" value={`${offloaded.toFixed(1)} kg`} sub="Crop taken off a vehicle" icon={Scale} color="#6e7330" />
-        <KpiCard label="Oil collected" value={`${oil.toFixed(1)} L`} sub="From oil extraction" icon={Package} color="#b06820" />
-        <KpiCard label="Exports" value={exported} sub="Goods sent out" icon={CheckCircle} color="#6e7330" />
+        <KpiCard label="Processing records" value={steps.length} sub="Stages recorded for each product" icon={Factory} color="#6e7330" />
+        <KpiCard label="Brought in" value={`${broughtIn.toFixed(1)} kg`} sub="Crop received for processing" icon={Scale} color="#6e7330" />
+        <KpiCard label="Oil collected" value={`${oil.toFixed(1)} L`} sub="From KaZa oil stages" icon={Package} color="#b06820" />
+        <KpiCard label="Dispatched" value={dispatched} sub="Goods sent out" icon={CheckCircle} color="#6e7330" />
       </div>
     );
   }

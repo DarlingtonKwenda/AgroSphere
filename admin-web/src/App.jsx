@@ -641,7 +641,7 @@ export default function App() {
         {tab === 'processing' && (
           <>
             <ModuleUpload onClick={() => openUpload('processing')} />
-            <ProcessingTable steps={processingFiltered} search={search} city={selectedCity} />
+            <ProcessingTable steps={processingFiltered} search={search} city={selectedCity} company={selectedCompany} />
           </>
         )}
       </main>

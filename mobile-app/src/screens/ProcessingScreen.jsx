@@ -1,17 +1,30 @@
 import { useEffect, useState } from 'react';
-import { Truck, PackageOpen, Hammer, Droplets, Sparkles, Ship } from 'lucide-react';
+import { PackageOpen, Hammer, Droplets, Sparkles, Ship, Sun, Scissors, Wheat } from 'lucide-react';
 import { db } from '../db';
 import { API_URL } from '../sync';
 import { makeUuid } from '../utils';
-import { PROCESS_STEPS, stepById } from '../processLines';
+import { linesFor, processingBlurb, stagesFor, stepById } from '../processLines';
 import MobilePager, { pageOf } from '../components/MobilePager';
 
 const ICONS = {
-  loading: Truck,
+  intake: PackageOpen,
+  loading: PackageOpen,
   offloading: PackageOpen,
   cracking: Hammer,
-  oil: Droplets,
+  drying: Sun,
   cleaning: Sparkles,
+  seed_clean: Sparkles,
+  pulp_seed: Scissors,
+  fibre: Scissors,
+  powder: Wheat,
+  seed: Wheat,
+  shells: PackageOpen,
+  pressing: Droplets,
+  oil: Droplets,
+  oil_collect: Droplets,
+  butter: Droplets,
+  packing: PackageOpen,
+  dispatch: Ship,
   export: Ship,
 };
 
@@ -20,7 +33,27 @@ function today() {
 }
 
 function refCode(step) {
-  const letters = { loading: 'LD', offloading: 'OF', cracking: 'CR', oil: 'OL', cleaning: 'CL', export: 'EX' }[step] || 'PR';
+  const letters = {
+    intake: 'IN',
+    loading: 'LD',
+    offloading: 'OF',
+    cracking: 'CR',
+    drying: 'DY',
+    cleaning: 'CL',
+    seed_clean: 'SC',
+    pulp_seed: 'PS',
+    fibre: 'FB',
+    powder: 'PW',
+    seed: 'SD',
+    shells: 'SH',
+    pressing: 'PR',
+    oil: 'OL',
+    oil_collect: 'OC',
+    butter: 'BT',
+    packing: 'PK',
+    dispatch: 'DS',
+    export: 'EX',
+  }[step] || 'PR';
   const day = today().slice(2).replace(/-/g, '');
   const tail = Math.random().toString(36).slice(2, 6).toUpperCase();
   return `${letters}${day}-${tail}`;
@@ -32,31 +65,25 @@ function amount(value, unit) {
   return `${qty.toFixed(qty % 1 === 0 ? 0 : 1)} ${unit || 'kg'}`;
 }
 
-export default function ProcessingScreen({ agent, company = '', products = [], rawProducts = [], onSaved, openHistory = false }) {
-  const [viewMode, setViewMode] = useState(openHistory ? 'history' : 'hub');
-  const [stepId, setStepId] = useState('loading');
+export default function ProcessingScreen({ agent, company = '', onSaved, openHistory = false }) {
+  const lines = linesFor(company);
+  const [viewMode, setViewMode] = useState(openHistory ? 'history' : 'lines');
+  const [product, setProduct] = useState(lines[0]?.product || '');
+  const [stepId, setStepId] = useState('');
   const [rows, setRows] = useState([]);
   const [histPage, setHistPage] = useState(1);
-  const [crop, setCrop] = useState(PROCESS_STEPS[0].crops[0]);
   const [qtyIn, setQtyIn] = useState('');
   const [qtyOut, setQtyOut] = useState('');
   const [plate, setPlate] = useState('');
   const [placeFrom, setPlaceFrom] = useState('');
   const [placeTo, setPlaceTo] = useState('');
-  const [loadingUuid, setLoadingUuid] = useState('');
   const [workedOn, setWorkedOn] = useState(today());
   const [notes, setNotes] = useState('');
   const [savedCard, setSavedCard] = useState(null);
-  const [historyFilter, setHistoryFilter] = useState(openHistory ? 'all' : 'loading');
+  const [historyFilter, setHistoryFilter] = useState('all');
 
-  const step = stepById(stepId);
-  const processedCrops = products.map((item) => item.name).filter(Boolean);
-  const incomingCrops = (rawProducts.length ? rawProducts : products).map((item) => item.name).filter(Boolean);
-  const cropsFor = (id) => (
-    (id === 'cleaning' || id === 'export') && processedCrops.length ? processedCrops : (incomingCrops.length ? incomingCrops : processedCrops)
-  );
-  const companyCrops = cropsFor(stepId);
-  const loads = rows.filter((row) => row.step === 'loading' && (!company || row.company === company));
+  const stages = stagesFor(company, product);
+  const step = stepById(stepId, company, product);
 
   const loadRows = async () => {
     const localRows = await db.processing_steps.where('city').equals(agent.city).reverse().toArray();
@@ -88,69 +115,65 @@ export default function ProcessingScreen({ agent, company = '', products = [], r
     loadRows();
   }, [agent.city]);
 
-  const openStep = (id, mode) => {
-    const next = stepById(id);
-    setStepId(id);
-    setCrop(cropsFor(id)[0] || '');
+  useEffect(() => {
+    setProduct(linesFor(company)[0]?.product || '');
+    setViewMode(openHistory ? 'history' : 'lines');
+    setHistoryFilter('all');
+    setSavedCard(null);
+  }, [company, openHistory]);
+
+  const resetForm = () => {
     setQtyIn('');
     setQtyOut('');
     setPlate('');
     setPlaceFrom('');
     setPlaceTo('');
-    setLoadingUuid('');
     setNotes('');
     setWorkedOn(today());
     setSavedCard(null);
     setHistPage(1);
+  };
+
+  const openProduct = (name) => {
+    setProduct(name);
+    setViewMode('stages');
+    setSavedCard(null);
+  };
+
+  const openStep = (id, mode) => {
+    setStepId(id);
+    resetForm();
     setHistoryFilter(mode === 'history' ? id : historyFilter);
     setViewMode(mode);
   };
 
-  const chooseLoad = (uuid) => {
-    setLoadingUuid(uuid);
-    const load = loads.find((row) => row.client_uuid === uuid);
-    if (!load) return;
-    setCrop(load.crop || crop);
-    setPlate(load.vehicle_plate || '');
-    setPlaceTo(load.place_to || '');
-    if (!qtyIn) setQtyIn(String(load.qty_in || ''));
-  };
-
   const handleSave = async (event) => {
     event.preventDefault();
+    if (!step || !product) {
+      alert('Choose the product and the stage.');
+      return;
+    }
     const incoming = Number(qtyIn || 0);
     const outgoing = Number(qtyOut || 0);
-    if (step.id === 'loading' && incoming <= 0) {
-      alert('Enter how many kilograms were loaded.');
-      return;
-    }
-    if (step.id === 'offloading' && incoming <= 0) {
-      alert('Enter how many kilograms were offloaded.');
-      return;
-    }
-    if ((step.id === 'cracking' || step.id === 'cleaning' || step.id === 'oil') && incoming <= 0) {
+    if ((step.kind === 'in' || step.kind === 'both') && incoming <= 0) {
       alert('Enter how much was brought in.');
       return;
     }
-    if (step.id === 'export' && outgoing <= 0) {
-      alert('Enter how much is leaving.');
-      return;
-    }
-    if (!crop) {
-      alert('Choose the crop.');
+    if (step.kind === 'out' && outgoing <= 0) {
+      alert('Enter how much came out.');
       return;
     }
 
-    const unitOut = step.id === 'oil' || /oil/i.test(crop) ? 'L' : 'kg';
+    const unitOut = step.unit || 'kg';
     const code = refCode(step.id);
     await db.processing_steps.add({
       client_uuid: makeUuid(),
       step: step.id,
       city: agent.city,
       company,
-      crop,
+      crop: product,
       ref_code: code,
-      loading_uuid: step.id === 'offloading' ? loadingUuid : '',
+      loading_uuid: '',
       qty_in: incoming,
       unit_in: 'kg',
       qty_out: outgoing,
@@ -164,28 +187,56 @@ export default function ProcessingScreen({ agent, company = '', products = [], r
       syncStatus: 'pending',
     });
 
-    setSavedCard({ code, step, crop, incoming, outgoing, unitOut });
-    const detail = step.id === 'export'
-      ? `${amount(outgoing, unitOut)} of ${crop}`
-      : step.id === 'oil'
-        ? `${amount(incoming, 'kg')} in, ${amount(outgoing, 'L') || 'no oil yet'}`
-        : `${amount(incoming, 'kg')} of ${crop}`;
+    setSavedCard({ code, step, product, incoming, outgoing, unitOut });
+    const detail = step.kind === 'out'
+      ? `${amount(outgoing, unitOut)} of ${product}`
+      : `${amount(incoming, 'kg')} of ${product}`;
     await onSaved(`${step.title} saved. ${detail}.`);
     await loadRows();
   };
 
-  if (viewMode === 'hub') {
+  const companyRows = company ? rows.filter((row) => row.company === company) : rows;
+
+  if (viewMode === 'lines') {
     return (
       <div>
         <h2 className="page-title">Processing</h2>
-        <p style={{ fontSize: 13, color: '#4b5563', marginTop: -6, marginBottom: 12 }}>
-          {company === "B'Ayoba"
-            ? "B'Ayoba processes Baobab whole fruit into organic pulp and seed, fibre, powder, seed, and shells. That processing is for Rushinga, Mt Darwin, and Mudzi."
-            : `Processing for ${company}. Only ${company} products are listed.`}
+        <p style={{ fontSize: 13, color: '#4b5563', marginTop: -6, marginBottom: 12 }}>{processingBlurb(company)}</p>
+        <div className="module-grid">
+          {lines.map((line) => (
+            <div key={line.product} className="module-block">
+              <button type="button" className="module-card" onClick={() => openProduct(line.product)}>
+                <div className="module-icon-box" style={{ background: '#f8ecd4', color: '#8a4e12' }}>
+                  <Wheat size={18} strokeWidth={2} />
+                </div>
+                <div>
+                  <h3>{line.product}</h3>
+                  <p>{line.stages.map((item) => item.title).join(' · ')}</p>
+                </div>
+              </button>
+            </div>
+          ))}
+        </div>
+        <button type="button" className="text-link" style={{ marginTop: 12 }} onClick={() => { setHistoryFilter('all'); setViewMode('history'); }}>
+          All processing records
+        </button>
+      </div>
+    );
+  }
+
+  if (viewMode === 'stages') {
+    return (
+      <div>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+          <h2 className="page-title" style={{ marginBottom: 0 }}>{product}</h2>
+          <button type="button" className="text-link" onClick={() => setViewMode('lines')}>All products</button>
+        </div>
+        <p style={{ fontSize: 13, color: '#4b5563', margin: '8px 0 12px' }}>
+          Stages for {product} only.
         </p>
         <div className="module-grid">
-          {PROCESS_STEPS.map((item) => {
-            const Icon = ICONS[item.id];
+          {stages.map((item) => {
+            const Icon = ICONS[item.id] || Wheat;
             return (
               <div key={item.id} className="module-block">
                 <button type="button" className="module-card" onClick={() => openStep(item.id, 'form')}>
@@ -210,18 +261,22 @@ export default function ProcessingScreen({ agent, company = '', products = [], r
 
   if (viewMode === 'history' && !savedCard) {
     const showingAll = historyFilter === 'all';
-    const companyRows = company ? rows.filter((row) => row.company === company) : rows;
-    const list = showingAll ? companyRows : companyRows.filter((row) => row.step === historyFilter);
+    const productRows = product && viewMode === 'history' && historyFilter !== 'all'
+      ? companyRows.filter((row) => row.crop === product)
+      : companyRows;
+    const list = showingAll ? companyRows : productRows.filter((row) => row.step === historyFilter);
     const pageRows = pageOf(list, histPage);
     return (
       <div>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 14 }}>
-          <h2 className="page-title" style={{ marginBottom: 0 }}>{showingAll ? 'Processing records' : step.records}</h2>
-          <button type="button" className="text-link" onClick={() => setViewMode('hub')}>All steps</button>
+          <h2 className="page-title" style={{ marginBottom: 0 }}>{showingAll ? 'Processing records' : (step?.records || 'Stage records')}</h2>
+          <button type="button" className="text-link" onClick={() => setViewMode(product && !openHistory ? 'stages' : 'lines')}>
+            {product && !openHistory ? 'Stages' : 'All products'}
+          </button>
         </div>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
           {pageRows.map((row, idx) => {
-            const known = stepById(row.step);
+            const known = stepById(row.step, row.company, row.crop);
             const left = amount(row.qty_in, row.unit_in || 'kg');
             const right = amount(row.qty_out, row.unit_out || known?.unit || 'kg');
             return (
@@ -245,10 +300,10 @@ export default function ProcessingScreen({ agent, company = '', products = [], r
               </div>
             );
           })}
-          {list.length === 0 && <p style={{ color: '#6b7280', fontSize: 13 }}>Nothing recorded for this step yet.</p>}
+          {list.length === 0 && <p style={{ color: '#6b7280', fontSize: 13 }}>Nothing recorded for this stage yet.</p>}
         </div>
         <MobilePager page={histPage} total={list.length} onChange={setHistPage} />
-        {!showingAll && (
+        {!showingAll && step && (
           <button type="button" className="btn-primary" style={{ marginTop: 12 }} onClick={() => openStep(stepId, 'form')}>
             Record {step.title.toLowerCase()}
           </button>
@@ -264,84 +319,57 @@ export default function ProcessingScreen({ agent, company = '', products = [], r
         <div className="success-card">
           <h3>Saved</h3>
           <p style={{ color: '#374151', fontSize: 15 }}>
-            <strong>{savedCard.crop}</strong>
+            <strong>{savedCard.product}</strong>
             {savedCard.incoming > 0 ? ` · ${amount(savedCard.incoming, 'kg')} in` : ''}
             {savedCard.outgoing > 0 ? ` · ${amount(savedCard.outgoing, savedCard.unitOut)} out` : ''}
           </p>
           <div className="success-code">{savedCard.code}</div>
           <button type="button" className="btn-primary" onClick={() => openStep(savedCard.step.id, 'form')}>Record the next one</button>
-          <button type="button" className="text-link" style={{ display: 'block', marginTop: 12 }} onClick={() => setViewMode('hub')}>All steps</button>
+          <button type="button" className="text-link" style={{ display: 'block', marginTop: 12 }} onClick={() => setViewMode('stages')}>Stages</button>
         </div>
       </div>
     );
   }
 
-  const exportUnit = /oil/i.test(crop) ? 'L' : 'kg';
+  if (!step) {
+    return <p className="code-hint">Choose a product, then a stage.</p>;
+  }
 
   return (
     <form onSubmit={handleSave}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
         <h2 className="page-title" style={{ marginBottom: 0 }}>{step.title}</h2>
-        <button type="button" className="text-link" onClick={() => setViewMode('hub')}>All steps</button>
+        <button type="button" className="text-link" onClick={() => setViewMode('stages')}>Stages</button>
       </div>
-      <p style={{ fontSize: 13, color: '#4b5563', margin: '8px 0 12px' }}>{step.sub}. This stays on the phone until it syncs to the office.</p>
-
-      <div className="form-group">
-        <label>{step.id === 'export' ? 'What is leaving' : 'Crop'}</label>
-        <select className="form-select" value={crop} onChange={(event) => setCrop(event.target.value)}>
-          {companyCrops.map((name) => <option key={name} value={name}>{name}</option>)}
-        </select>
-      </div>
-
-      {step.id === 'offloading' && (
-        <div className="form-group">
-          <label>Which load</label>
-          <select className="form-select" value={loadingUuid} onChange={(event) => chooseLoad(event.target.value)}>
-            <option value="">Not linked to a load</option>
-            {loads.map((load) => (
-              <option key={load.client_uuid} value={load.client_uuid}>
-                {load.ref_code} · {load.crop} · {amount(load.qty_in, 'kg')} · {load.vehicle_plate || 'no plate'}
-              </option>
-            ))}
-          </select>
-        </div>
-      )}
+      <p style={{ fontSize: 13, color: '#4b5563', margin: '8px 0 12px' }}>{product}. {step.sub}. This stays on the phone until it syncs to the office.</p>
 
       {step.inLabel && (
         <div className="form-group">
-          <label>{step.inLabel} (kg)</label>
+          <label>{step.inLabel}</label>
           <input className="form-input" inputMode="decimal" value={qtyIn} onChange={(event) => setQtyIn(event.target.value)} placeholder="0" />
         </div>
       )}
       {step.outLabel && (
         <div className="form-group">
-          <label>{step.outLabel} ({step.id === 'export' ? exportUnit : step.unit})</label>
-          <input className="form-input" inputMode="decimal" value={qtyOut} onChange={(event) => setQtyOut(event.target.value)} placeholder="0 if not finished" />
+          <label>{step.outLabel}</label>
+          <input className="form-input" inputMode="decimal" value={qtyOut} onChange={(event) => setQtyOut(event.target.value)} placeholder={step.kind === 'out' ? '0' : '0 if not finished'} />
         </div>
       )}
-      {(step.id === 'loading' || step.id === 'offloading' || step.id === 'export') && (
-        <div className="form-group">
-          <label>Vehicle plate</label>
-          <input className="form-input" value={plate} onChange={(event) => setPlate(event.target.value)} placeholder="Optional" />
-        </div>
-      )}
-      {step.id === 'loading' && (
+      {step.move && (
         <>
           <div className="form-group">
-            <label>Loaded at</label>
-            <input className="form-input" value={placeFrom} onChange={(event) => setPlaceFrom(event.target.value)} placeholder="Yard or buying point" />
+            <label>Vehicle plate</label>
+            <input className="form-input" value={plate} onChange={(event) => setPlate(event.target.value)} placeholder="Optional" />
           </div>
           <div className="form-group">
-            <label>Going to</label>
-            <input className="form-input" value={placeTo} onChange={(event) => setPlaceTo(event.target.value)} placeholder="Processing yard" />
+            <label>From</label>
+            <input className="form-input" value={placeFrom} onChange={(event) => setPlaceFrom(event.target.value)} placeholder="Where it came from" />
+          </div>
+          <div className="form-group">
+            <label>To</label>
+            <input className="form-input" value={placeTo} onChange={(event) => setPlaceTo(event.target.value)} placeholder="Where it is going" />
           </div>
         </>
-      )}
-      {step.id === 'export' && (
-        <div className="form-group">
-          <label>Where it is going</label>
-          <input className="form-input" value={placeTo} onChange={(event) => setPlaceTo(event.target.value)} placeholder="Buyer or destination" />
-        </div>
       )}
       <div className="form-group">
         <label>Date</label>
